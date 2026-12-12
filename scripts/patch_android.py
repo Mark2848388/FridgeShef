@@ -11,6 +11,18 @@ perms = (
 s = s.replace('<application', perms, 1)
 import re
 s = re.sub(r'android:label="[^"]*"', 'android:label="FridgeChef"', s, count=1)
+
+# https-ссылки для url_launcher (кнопки «Видео» и «Ещё фото»)
+https_intent = (
+    '<intent>\n'
+    '            <action android:name="android.intent.action.VIEW"/>\n'
+    '            <data android:scheme="https"/>\n'
+    '        </intent>'
+)
+if '<queries>' in s:
+    s = s.replace('<queries>', '<queries>\n        ' + https_intent, 1)
+else:
+    s = s.replace('</manifest>', '    <queries>\n        ' + https_intent + '\n    </queries>\n</manifest>', 1)
 open(m, 'w', encoding='utf-8').write(s)
 
 # 2) core library desugaring (нужен flutter_local_notifications)

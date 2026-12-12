@@ -1,7 +1,13 @@
 import 'package:flutter/material.dart';
-import 'screens.dart';
+import 'chat_screen.dart';
+import 'fridge_screen.dart';
+import 'nav.dart';
 import 'notify.dart';
+import 'plan_screen.dart';
+import 'recipes_screen.dart';
+import 'shopping_screen.dart';
 import 'store.dart';
+import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -18,15 +24,9 @@ class FridgeChefApp extends StatelessWidget {
     return MaterialApp(
       title: 'FridgeChef',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorSchemeSeed: const Color(0xFF2E9E6B),
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorSchemeSeed: const Color(0xFF2E9E6B),
-        brightness: Brightness.dark,
-        useMaterial3: true,
-      ),
+      theme: buildTheme(Brightness.light),
+      darkTheme: buildTheme(Brightness.dark),
+      themeMode: ThemeMode.system,
       home: const Home(),
     );
   }
@@ -39,23 +39,70 @@ class Home extends StatefulWidget {
 }
 
 class _HomeState extends State<Home> {
-  int _i = 0;
+  bool _chatOpened = false; // чат создаём при первом заходе, чтобы не грузить фото при старте
+
+  @override
+  void initState() {
+    super.initState();
+    NavBus.tab.addListener(_on);
+  }
+
+  void _on() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    NavBus.tab.removeListener(_on);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    const pages = [FridgeScreen(), RecipesScreen(), PlanScreen(), SettingsScreen()];
+    // Экраны внутри сами сдвигаются над клавиатурой, а нижнюю панель на время набора прячем.
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    if (NavBus.tab.value == NavBus.chef) _chatOpened = true;
+    final pages = <Widget>[
+      const FridgeScreen(),
+      const RecipesScreen(),
+      _chatOpened ? const ChatScreen() : const SizedBox.shrink(),
+      const PlanScreen(),
+      const ShoppingScreen(),
+    ];
     return Scaffold(
-      body: SafeArea(child: IndexedStack(index: _i, children: pages)),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _i,
-        onDestinationSelected: (v) => setState(() => _i = v),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.kitchen_outlined), label: 'Холодильник'),
-          NavigationDestination(icon: Icon(Icons.restaurant_menu), label: 'Рецепты'),
-          NavigationDestination(icon: Icon(Icons.calendar_month), label: 'Рацион'),
-          NavigationDestination(icon: Icon(Icons.settings), label: 'Настройки'),
-        ],
-      ),
+      resizeToAvoidBottomInset: false,
+      body: IndexedStack(index: NavBus.tab.value, children: pages),
+      bottomNavigationBar: keyboard
+          ? null
+          : NavigationBar(
+              selectedIndex: NavBus.tab.value,
+              onDestinationSelected: (v) => NavBus.tab.value = v,
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.kitchen_outlined),
+                  selectedIcon: Icon(Icons.kitchen),
+                  label: 'Холодильник',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.restaurant_menu),
+                  label: 'Рецепты',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.chat_bubble_outline),
+                  selectedIcon: Icon(Icons.chat_bubble),
+                  label: 'Шеф',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.calendar_month),
+                  label: 'Рацион',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.shopping_cart_outlined),
+                  selectedIcon: Icon(Icons.shopping_cart),
+                  label: 'Покупки',
+                ),
+              ],
+            ),
     );
   }
 }
