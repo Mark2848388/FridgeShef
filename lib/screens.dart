@@ -1,6 +1,4 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import 'ai.dart';
 import 'store.dart';
 
@@ -18,17 +16,31 @@ class _FridgeScreenState extends State<FridgeScreen> {
   List<Product> items = Store.loadProducts();
   bool busy = false;
 
-  Future<void> _scan(ImageSource src, {bool receipt = false}) async {
-    final x = await ImagePicker().pickImage(source: src, imageQuality: 75, maxWidth: 1400);
-    if (x == null) return;
+  Future<void> _bulk() async {
+    final t = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Что в холодильнике?'),
+        content: TextField(
+          controller: t,
+          maxLines: 6,
+          decoration: const InputDecoration(
+              hintText: 'молоко 1 л, яйца 10 шт, курица 800 г, сыр, огурцы...'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Отмена')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Добавить')),
+        ],
+      ),
+    );
+    if (ok != true || t.text.trim().isEmpty) return;
     setState(() => busy = true);
     try {
-      final found = receipt
-          ? await Ai.scanReceipt(File(x.path))
-          : await Ai.scanFridge(File(x.path));
+      final found = await Ai.parseList(t.text.trim());
       items.addAll(found);
       Store.saveProducts(items);
-      if (mounted) _snack(context, 'Найдено продуктов: ${found.length}');
+      if (mounted) _snack(context, 'Добавлено продуктов: ${found.length}');
     } catch (e) {
       if (mounted) _snack(context, '$e');
     }
@@ -92,7 +104,7 @@ class _FridgeScreenState extends State<FridgeScreen> {
               ? const Center(
                   child: Padding(
                   padding: EdgeInsets.all(32),
-                  child: Text('Сфотографируй холодильник — я найду продукты и оценю сроки годности.',
+                  child: Text('Впиши продукты списком — ИИ разберёт их и оценит сроки годности.',
                       textAlign: TextAlign.center),
                 ))
               : ListView.builder(
@@ -119,7 +131,7 @@ class _FridgeScreenState extends State<FridgeScreen> {
                   }),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: busy ? null : _menu,
-        icon: const Icon(Icons.add_a_photo),
+        icon: const Icon(Icons.add),
         label: const Text('Добавить'),
       ),
     );
@@ -131,24 +143,14 @@ class _FridgeScreenState extends State<FridgeScreen> {
       builder: (c) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
-            leading: const Icon(Icons.camera_alt),
-            title: const Text('Сфотографировать холодильник'),
-            onTap: () { Navigator.pop(c); _scan(ImageSource.camera); },
+            leading: const Icon(Icons.list_alt),
+            title: const Text('Списком (ИИ определит сроки)'),
+            onTap: () { Navigator.pop(c); _bulk(); },
           ),
           ListTile(
-            leading: const Icon(Icons.photo),
-            title: const Text('Фото холодильника из галереи'),
-            onTap: () { Navigator.pop(c); _scan(ImageSource.gallery); },
-          ),
-          ListTile(
-            leading: const Icon(Icons.receipt_long),
-            title: const Text('Сфотографировать чек'),
-            onTap: () { Navigator.pop(c); _scan(ImageSource.camera, receipt: true); },
-          ),
-          ListTile(
-            leading: const Icon(Icons.receipt),
-            title: const Text('Чек из галереи'),
-            onTap: () { Navigator.pop(c); _scan(ImageSource.gallery, receipt: true); },
+            leading: const Icon(Icons.edit),
+            title: const Text('Один продукт вручную'),
+            onTap: () { Navigator.pop(c); _add(); },
           ),
         ]),
       ),
@@ -335,7 +337,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
   final key = TextEditingController(text: Store.apiKey);
   final city = TextEditingController(text: Store.city);
   final model = TextEditingController(text: Store.model);
-  final vision = TextEditingController(text: Store.visionModel);
   final endpoint = TextEditingController(text: Store.endpoint);
   String shop = Store.shop;
   String provider = Store.provider;
@@ -348,7 +349,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     Store.endpoint = endpoint.text.trim();
     Store.apiKey = key.text.trim();
     Store.model = model.text.trim();
-    Store.visionModel = vision.text.trim();
     Store.city = city.text.trim();
     Store.shop = shop;
     Store.notify = notify;
@@ -393,11 +393,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
             if (v == 'anthropic') {
               endpoint.text = 'https://api.anthropic.com/v1/messages';
               model.text = 'claude-sonnet-4-6';
-              vision.text = 'claude-sonnet-4-6';
             } else {
               endpoint.text = Store.defaultProxy;
-              model.text = 'llama-3.3-70b-versatile';
-              vision.text = 'meta-llama/llama-4-scout-17b-16e-instruct';
+              model.text = 'openai/gpt-oss-120b';
             }
           }),
         ),
@@ -411,9 +409,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 labelText: 'API-ключ (необязательно для прокси)',
                 helperText: 'Хранится только на телефоне')),
         const SizedBox(height: 12),
-        TextField(controller: model, decoration: const InputDecoration(labelText: 'Модель для текста')),
-        const SizedBox(height: 12),
-        TextField(controller: vision, decoration: const InputDecoration(labelText: 'Модель для фото (vision)')),
+        TextField(controller: model, decoration: const InputDecoration(labelText: 'Название модели')),
         const SizedBox(height: 12),
         OutlinedButton.icon(
           onPressed: testing ? null : _test,

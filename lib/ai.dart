@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'store.dart';
 
@@ -36,7 +35,7 @@ class Ai {
   }
 
   static Future<String> _call(String prompt, String system,
-      {String? imageB64, int maxTokens = 3000}) async {
+      {String? imageB64, int maxTokens = 4000}) async {
     final anthropic = Store.provider == 'anthropic';
     final key = Store.apiKey.trim();
     if (anthropic && key.isEmpty) {
@@ -73,6 +72,7 @@ class Ai {
         'model': model,
         'max_tokens': maxTokens,
         'temperature': 0.4,
+        if (model.contains('gpt-oss')) 'reasoning_effort': 'low',
         'messages': [
           {'role': 'system', 'content': system},
           {
@@ -122,7 +122,7 @@ class Ai {
 
   /// Проверка соединения из Настроек
   static Future<String> ping() =>
-      _call('Ответь одним словом: ок', 'Ты — тест соединения.', maxTokens: 20);
+      _call('Ответь одним словом: ок', 'Ты — тест соединения.', maxTokens: 300);
 
   static dynamic _json(String t) {
     var s = t.replaceAll(RegExp(r'```json|```'), '').trim();
@@ -147,30 +147,14 @@ class Ai {
     }).toList();
   }
 
-  /// Фото холодильника -> список продуктов
-  static Future<List<Product>> scanFridge(File image) async {
-    final b64 = base64Encode(await image.readAsBytes());
+  /// Список продуктов текстом -> продукты со сроками годности
+  static Future<List<Product>> parseList(String raw) async {
     final text = await _call(
-        'Определи все продукты на фото холодильника. Для каждого оцени '
-        'количество и сколько дней он ещё продержится (days_left), исходя '
-        'из типа продукта и его вида (свежесть, упаковка, дата если видна). '
+        'Вот список продуктов в холодильнике: $raw\n'
+        'Разбери его: для каждого продукта выдели название, количество (qty) и '
+        'оцени, сколько дней он ещё продержится в холодильнике (days_left). '
         'Формат: [{"name":"молоко","qty":"1 л","days_left":4}]',
-        _sys,
-        imageB64: b64);
-    return _parseProducts(text);
-  }
-
-  /// Фото чека -> продукты (только еда), срок оценивается от даты покупки
-  static Future<List<Product>> scanReceipt(File image) async {
-    final b64 = base64Encode(await image.readAsBytes());
-    final text = await _call(
-        'Это фото кассового чека. Выпиши только ПРОДУКТЫ ПИТАНИЯ (без пакетов, '
-        'бытовой химии и т.п.). Названия сократи до понятных ("Молоко Простоквашино 3.2% 930мл" -> "молоко"). '
-        'Для каждого укажи количество (qty) и сколько дней продукт обычно хранится '
-        'после покупки (days_left). Если в чеке есть дата, учти её. '
-        'Формат: [{"name":"молоко","qty":"1 л","days_left":7}]',
-        _sys,
-        imageB64: b64);
+        _sys);
     return _parseProducts(text);
   }
 

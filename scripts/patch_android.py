@@ -5,7 +5,6 @@ m = 'android/app/src/main/AndroidManifest.xml'
 s = open(m, encoding='utf-8').read()
 perms = (
     '<uses-permission android:name="android.permission.INTERNET"/>\n'
-    '    <uses-permission android:name="android.permission.CAMERA"/>\n'
     '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n'
     '    <application'
 )

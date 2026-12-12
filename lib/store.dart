@@ -34,7 +34,7 @@ class Store {
   static set workingUrl(String v) => _p.setString('workingUrl', v);
   static String get apiKey => _p.getString('apiKey') ?? '';
   static set apiKey(String v) => _p.setString('apiKey', v);
-  static String get model => _p.getString('model') ?? 'llama-3.3-70b-versatile';
+  static String get model => _p.getString('model') ?? 'openai/gpt-oss-120b';
   static set model(String v) => _p.setString('model', v);
   static String get visionModel =>
       _p.getString('visionModel') ?? 'meta-llama/llama-4-scout-17b-16e-instruct';
