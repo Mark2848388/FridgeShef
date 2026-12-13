@@ -8,10 +8,13 @@ import 'recipes_screen.dart';
 import 'shopping_screen.dart';
 import 'store.dart';
 import 'theme.dart';
+import 'tools_screen.dart';
+import 'supabase_service.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Store.init();
+  await SupabaseService.init();
   Notify.init(); // не ждём: не блокируем запуск
   runApp(const FridgeChefApp());
 }
@@ -68,6 +71,7 @@ class _HomeState extends State<Home> {
       _chatOpened ? const ChatScreen() : const SizedBox.shrink(),
       const PlanScreen(),
       const ShoppingScreen(),
+      const ToolsScreen(),
     ];
     return Scaffold(
       resizeToAvoidBottomInset: false,
@@ -100,6 +104,11 @@ class _HomeState extends State<Home> {
                   icon: Icon(Icons.shopping_cart_outlined),
                   selectedIcon: Icon(Icons.shopping_cart),
                   label: 'Покупки',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.grid_view_rounded),
+                  selectedIcon: Icon(Icons.grid_view),
+                  label: 'Ещё',
                 ),
               ],
             ),

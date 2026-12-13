@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-const kSeed = Color(0xFF2E9E6B);
+const kSeed = Color(0xFF68765D);
 const kWarn = Color(0xFFF59E0B);
 const kDanger = Color(0xFFE5484D);
 
@@ -12,12 +12,30 @@ Color cardColor(BuildContext c) => isDark(c) ? const Color(0xFF1B211D) : Colors.
 ThemeData buildTheme(Brightness b) {
   final dark = b == Brightness.dark;
   final scheme = ColorScheme.fromSeed(seedColor: kSeed, brightness: b).copyWith(
-    surface: dark ? const Color(0xFF111512) : const Color(0xFFF6F4ED),
+    surface: dark ? const Color(0xFF151815) : const Color(0xFFF5F5F1),
   );
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
     scaffoldBackgroundColor: scheme.surface,
+    appBarTheme: AppBarTheme(
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      centerTitle: false,
+      titleTextStyle: TextStyle(color: scheme.onSurface, fontSize: 21, fontWeight: FontWeight.w800),
+      iconTheme: IconThemeData(color: scheme.onSurface),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: dark ? const Color(0xFF20251F) : const Color(0xFFFFFFFF),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: BorderSide(color: scheme.outlineVariant)),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: BorderSide(color: scheme.outlineVariant.withAlpha(130))),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: BorderSide(color: scheme.primary, width: 1.5)),
+    ),
+    dividerTheme: DividerThemeData(color: scheme.outlineVariant.withAlpha(110), thickness: 1, space: 1),
     snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -25,7 +43,7 @@ ThemeData buildTheme(Brightness b) {
     navigationBarTheme: NavigationBarThemeData(
       height: 66,
       elevation: 0,
-      backgroundColor: dark ? const Color(0xFF181D19) : Colors.white,
+      backgroundColor: dark ? const Color(0xFF1D211D) : const Color(0xFFFEFEFC),
       surfaceTintColor: Colors.transparent,
       indicatorColor: scheme.primaryContainer,
       labelTextStyle: const WidgetStatePropertyAll(

@@ -234,6 +234,16 @@ class Ai {
   }
 
   /// Если модель оборвала JSON, пробуем хотя бы вытащить текст ответа.
+
+  /// Предлагает замену ингредиента с учётом вкуса и доступных продуктов.
+  static Future<List<Map<String, dynamic>>> substitutions(String ingredient, {String context = ''}) async {
+    final prompt = 'Подбери 3 безопасные кулинарные замены для ингредиента "$ingredient". Контекст блюда: $context. Верни JSON-массив объектов {"name":"...","ratio":"...","note":"..."}. Не выдумывай аллергическую безопасность; укажи, если замена меняет вкус или текстуру.';
+    final raw = await _call(prompt, _sys, maxTokens: 1200);
+    final data = _json(raw);
+    if (data is! List) throw AiException('Не удалось получить список замен.');
+    return data.whereType<Map>().map((e) => Map<String,dynamic>.from(e)).toList();
+  }
+
   static String? _salvageReply(String t) {
     final m = RegExp(r'"reply"\s*:\s*("(?:[^"\\]|\\.)*")').firstMatch(t);
     if (m == null) return null;

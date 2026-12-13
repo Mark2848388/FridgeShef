@@ -1,0 +1,1 @@
+-- Applied incrementally through Supabase MCP. The consolidated final schema is in 20261213115406_fridgechef_personal_features_and_family.sql.

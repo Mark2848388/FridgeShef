@@ -23,6 +23,18 @@ const asNumber = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 const asArray = (v: unknown): any[] => Array.isArray(v) ? v : [];
+const barcodeVariants = (value: unknown): string[] => {
+  const raw = Array.isArray(value) ? value : [value];
+  const out = new Set<string>();
+  for (const item of raw) {
+    const code = asText(item)?.replace(/[^0-9]/g, "");
+    if (!code || code.length < 8 || code.length > 14) continue;
+    out.add(code);
+    if (code.length === 12) out.add(`0${code}`);
+    if (code.length === 13 && code.startsWith("0")) out.add(code.slice(1));
+  }
+  return [...out];
+};
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -101,7 +113,7 @@ Deno.serve(async (req) => {
         const externalId = asText(p?.id ?? p?.product_id);
         if (!externalId) return [];
         const imageUrl = asText(p?.image ?? p?.image_url ?? p?.photo);
-        const sourceUrl = asText(p?.url ?? p?.source_url);
+        const sourceUrl = asText(p?.store_url ?? p?.product_page_url ?? p?.official_url ?? p?.url ?? p?.source_url ?? p?.product_url ?? p?.link);
         return [{
           external_id: externalId,
           name: asText(p?.name ?? p?.title) ?? "Без названия",
@@ -125,8 +137,11 @@ Deno.serve(async (req) => {
         const externalId = String(row.external_id);
         productIds.set(externalId, row.id);
         const sourceProduct = sourceProducts.get(externalId);
-        const barcode = asText(sourceProduct?.barcode ?? sourceProduct?.ean ?? sourceProduct?.code);
-        if (barcode && /^(\d{8}|\d{12,14})$/.test(barcode)) {
+        const barcodes = barcodeVariants([
+          sourceProduct?.barcode, sourceProduct?.ean, sourceProduct?.gtin,
+          sourceProduct?.code, sourceProduct?.barcodes,
+        ].flatMap((v) => Array.isArray(v) ? v : [v]));
+        for (const barcode of barcodes) {
           const { error: barcodeError } = await db.from("product_barcodes")
             .upsert({ barcode, product_id: row.id }, { onConflict: "barcode" });
           if (barcodeError) throw barcodeError;
@@ -206,7 +221,8 @@ Deno.serve(async (req) => {
         unit,
         observed_on: date.slice(0, 10),
         source: "Shopoclick",
-        source_url: asText(p?.url) ?? asText(sourceProduct?.url),
+        source_url: asText(p?.store_url ?? p?.product_page_url ?? p?.official_url ?? p?.url ?? p?.source_url ?? p?.product_url ?? p?.link)
+          ?? asText(sourceProduct?.store_url ?? sourceProduct?.product_page_url ?? sourceProduct?.official_url ?? sourceProduct?.url ?? sourceProduct?.source_url ?? sourceProduct?.product_url ?? sourceProduct?.link),
       });
     }
 

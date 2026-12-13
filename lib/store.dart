@@ -203,5 +203,44 @@ class Store {
     }
   }
 
+  // ── рецепт дня и отметки ингредиентов ──
+  static Map<String, dynamic>? get dailyRecipe {
+    final raw = _p.getString('dailyRecipe');
+    if (raw == null) return null;
+    try { return Map<String, dynamic>.from(jsonDecode(raw)); } catch (_) { return null; }
+  }
+  static String get dailyRecipeDate => _p.getString('dailyRecipeDate') ?? '';
+  static void saveDailyRecipe(Map<String, dynamic> recipe, String date) {
+    _p.setString('dailyRecipe', jsonEncode(recipe));
+    _p.setString('dailyRecipeDate', date);
+  }
+  static Map<String, bool> recipeChecks(String title) {
+    final all = _list('recipeChecks');
+    Map<String, dynamic>? row;
+    for (final item in all) { if (item['title'] == title) { row = item; break; } }
+    if (row == null || row['checks'] is! Map) return {};
+    return (row['checks'] as Map).map((k, v) => MapEntry(k.toString(), v == true));
+  }
+  static void setRecipeCheck(String title, String key, bool checked) {
+    final all = _list('recipeChecks');
+    final i = all.indexWhere((e) => e['title'] == title);
+    final row = i >= 0 ? all[i] : <String, dynamic>{'title': title, 'checks': <String, bool>{}};
+    final checks = row['checks'] is Map
+        ? Map<String, dynamic>.from(row['checks'] as Map) : <String, dynamic>{};
+    checks[key] = checked;
+    row['checks'] = checks;
+    if (i >= 0) { all[i] = row; } else { all.insert(0, row); }
+    _saveList('recipeChecks', all.take(50).toList());
+  }
+
   static void savePlan(Map<String, dynamic> v) => _p.setString('plan', jsonEncode(v));
+
+  // Дополнительные инструменты FridgeChef 4.0 — сохраняются локально и доступны офлайн.
+  static List<Map<String, dynamic>> get nutrition => _list('nutrition');
+  static void saveNutrition(List<Map<String, dynamic>> v) => _saveList('nutrition', v);
+  static List<Map<String, dynamic>> get expenses => _list('expenses');
+  static void saveExpenses(List<Map<String, dynamic>> v) => _saveList('expenses', v);
+  static List<String> get collections => _p.getStringList('collections') ?? [];
+  static void saveCollections(List<String> v) => _p.setStringList('collections', v);
+
 }

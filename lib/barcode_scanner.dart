@@ -15,7 +15,7 @@ class _BarcodeScannerPageState extends State<BarcodeScannerPage> {
   final MobileScannerController controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     formats: const [BarcodeFormat.ean13, BarcodeFormat.ean8,
-      BarcodeFormat.upcA, BarcodeFormat.upcE, BarcodeFormat.qrCode],
+      BarcodeFormat.upcA, BarcodeFormat.upcE, BarcodeFormat.code128, BarcodeFormat.itf],
   );
   bool handling = false;
   String? error;
@@ -29,9 +29,9 @@ class _BarcodeScannerPageState extends State<BarcodeScannerPage> {
   Future<void> _detected(BarcodeCapture capture) async {
     if (handling) return;
     final code = capture.barcodes
-        .map((b) => b.rawValue)
-        .whereType<String>()
-        .firstWhere((v) => v.trim().isNotEmpty, orElse: () => '');
+        .map((b) => b.rawValue?.trim() ?? '')
+        .firstWhere((v) => RegExp(r'^\d{8,14}$').hasMatch(v),
+            orElse: () => '');
     if (code.isEmpty) return;
     setState(() { handling = true; error = null; });
     await controller.stop();
@@ -51,18 +51,21 @@ class _BarcodeScannerPageState extends State<BarcodeScannerPage> {
       }
       final name = (p['product_name'] ?? '').toString().trim();
       if (name.isEmpty) throw Exception('У товара нет названия в базе');
+      final canonicalCode = (p['barcode'] ?? code).toString();
+      final sourceName = (p['source'] ?? 'Open Food Facts').toString();
+      final productLink = (p['product_url'] ?? (sourceName == 'Shopoclick' ? null : 'https://world.openfoodfacts.org/product/$code'))?.toString();
       final product = Product(name,
         qty: (p['quantity'] ?? '').toString(),
-        barcode: code,
+        barcode: canonicalCode,
         brand: (p['brands'] ?? '').toString(),
         imageUrl: ProductData.imageFor(p),
-        productUrl: 'https://world.openfoodfacts.org/product/$code',
-        source: 'Open Food Facts',
+        productUrl: productLink,
+        source: sourceName,
       );
       List<ProductPrice> prices = [];
       if (Store.city.trim().isNotEmpty) {
         try {
-          prices = await ProductData.pricesByBarcode(code, Store.city, productInfo: p);
+          prices = await ProductData.pricesByBarcode(canonicalCode, Store.city, productInfo: p);
         } catch (_) {
           // A failed price provider must never prevent adding the scanned product.
         }
@@ -100,12 +103,15 @@ class _BarcodeScannerPageState extends State<BarcodeScannerPage> {
                   ListTile(
                     dense: true, contentPadding: EdgeInsets.zero,
                     title: Text('${price.price.toStringAsFixed(2)} ${price.currency} · ${price.store}'),
-                    subtitle: Text('${price.city} · ${price.observedAt?.toIso8601String().substring(0, 10) ?? 'дата неизвестна'} · ${price.source}'),
+                    subtitle: Text('${price.city} · ${price.observedAt?.toIso8601String().substring(0, 10) ?? 'дата неизвестна'} · ${price.source}${price.isFresh ? ' · актуальная' : ' · устаревшая'}'),
+                    trailing: price.url == null ? null : const Icon(Icons.open_in_new, size: 18),
+                    onTap: price.url == null ? null : () => Media.open(Uri.parse(price.url!)),
                   ),
             ])),
           actions: [
-            TextButton(onPressed: () => Media.open(Uri.parse(product.productUrl!)),
-              child: const Text('Источник: Open Food Facts')),
+            if (product.productUrl != null && product.productUrl!.startsWith('https://'))
+              TextButton(onPressed: () => Media.open(Uri.parse(product.productUrl!)),
+                child: Text('Открыть товар: ${product.source ?? 'магазин'}')),
             if (prices.any((price) => price.source == 'Shopoclick'))
               TextButton(onPressed: () => Media.open(Uri.parse('https://shopoclick.ru')),
                 child: const Text('Цены: Shopoclick')),

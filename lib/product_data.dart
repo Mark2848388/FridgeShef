@@ -25,32 +25,134 @@ class ProductData {
   static final Map<String, Map<String, dynamic>> _productCache = {};
   static final Map<String, List<ProductPrice>> _priceCache = {};
 
-  static Future<Map<String, dynamic>?> byBarcode(String code) async {
-    if (_productCache.containsKey(code)) return _productCache[code];
-    final cached = Store.cachedMap('off-product-$code');
-    final uri = Uri.https('world.openfoodfacts.org', '/api/v3/product/$code.json',
-        {'fields': 'code,product_name,brands,quantity,image_front_url,image_url,'
-            'product_url,ingredients_text,nutriments'});
-    http.Response res;
-    try {
-      res = await http.get(uri, headers: {'User-Agent': _offAgent})
-          .timeout(const Duration(seconds: 18));
-    } catch (_) {
-      if (cached != null) return cached;
-      rethrow;
+  static List<String> _barcodeCandidates(String raw) {
+    final code = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    final values = <String>{code};
+    // UPC-A and EAN-13 identify the same retail code with a leading zero.
+    if (code.length == 12) values.add('0$code');
+    if (code.length == 13 && code.startsWith('0')) values.add(code.substring(1));
+    if (code.length == 8 && (code.startsWith('0') || code.startsWith('1'))) {
+      final ns = code[0];
+      final b = code.substring(1, 7);
+      final check = code[7];
+      late String upcA;
+      final last = int.tryParse(b[5]) ?? 9;
+      if (last <= 2) upcA = '$ns${b.substring(0, 2)}${b[5]}0000${b.substring(2, 5)}$check';
+      else if (last == 3) upcA = '$ns${b.substring(0, 3)}00000${b.substring(3, 5)}$check';
+      else if (last == 4) upcA = '$ns${b.substring(0, 4)}00000${b[4]}$check';
+      else upcA = '$ns${b.substring(0, 5)}0000${b[5]}$check';
+      if (upcA.length == 12) { values.add(upcA); values.add('0$upcA'); }
     }
-    if (res.statusCode != 200) {
+    return values.where((v) => v.length >= 8 && v.length <= 14).toList();
+  }
+
+  static Future<Map<String, dynamic>?> byBarcode(String rawCode) async {
+    final candidates = _barcodeCandidates(rawCode);
+    if (candidates.isEmpty) return null;
+    for (final code in candidates) {
+      if (_productCache.containsKey(code)) return _productCache[code];
+      final cached = Store.cachedMap('off-product-$code');
       if (cached != null) return cached;
-      throw Exception('Open Food Facts: HTTP ${res.statusCode}');
     }
-    final root = jsonDecode(utf8.decode(res.bodyBytes));
-    if (root is! Map || root['status'] != 1 || root['product'] is! Map) return null;
-    final p = Map<String, dynamic>.from(root['product']);
-    p['barcode'] = code;
-    p['source'] = 'Open Food Facts';
-    _productCache[code] = p;
-    Store.saveCachedMap('off-product-$code', p);
-    return p;
+
+    // First check the imported Shopoclick catalogue by exact barcode. The old
+    // scanner never queried product_barcodes, even though the importer populated it.
+    final catalogProduct = await _shopoclickProductByBarcode(candidates);
+    if (catalogProduct != null) {
+      final code = '${catalogProduct['barcode'] ?? candidates.first}';
+      _productCache[code] = catalogProduct;
+      Store.saveCachedMap('off-product-$code', catalogProduct);
+      return catalogProduct;
+    }
+
+    Object? lastError;
+    for (final code in candidates) {
+      final cached = Store.cachedMap('off-product-$code');
+      if (cached != null) return cached;
+      final endpoints = <Uri>[
+        Uri.https('world.openfoodfacts.org', '/api/v3/product/$code.json', {
+          'fields': 'code,product_name,brands,quantity,image_front_url,image_url,'
+              'product_url,ingredients_text,nutriments'
+        }),
+        Uri.https('world.openfoodfacts.org', '/api/v2/product/$code.json', {
+          'fields': 'code,product_name,brands,quantity,image_front_url,image_url,'
+              'product_url,ingredients_text,nutriments'
+        }),
+      ];
+      for (final uri in endpoints) {
+        try {
+          final res = await http.get(uri, headers: {
+            'User-Agent': _offAgent,
+            'Accept': 'application/json',
+          }).timeout(const Duration(seconds: 15));
+          if (res.statusCode == 404) continue;
+          if (res.statusCode != 200) {
+            lastError = 'Open Food Facts: HTTP ${res.statusCode}';
+            continue;
+          }
+          final root = jsonDecode(utf8.decode(res.bodyBytes));
+          if (root is! Map || root['status'] != 1 || root['product'] is! Map) continue;
+          final p = Map<String, dynamic>.from(root['product']);
+          final name = (p['product_name'] ?? p['product_name_en'] ?? '').toString().trim();
+          if (name.isEmpty) continue;
+          p['product_name'] = name;
+          p['barcode'] = code;
+          p['source'] = 'Open Food Facts';
+          _productCache[code] = p;
+          Store.saveCachedMap('off-product-$code', p);
+          return p;
+        } catch (e) {
+          lastError = e;
+        }
+      }
+    }
+    if (lastError != null) throw Exception('Не удалось проверить базы товаров: $lastError');
+    return null;
+  }
+
+  static Future<Map<String, dynamic>?> _shopoclickProductByBarcode(
+      List<String> codes) async {
+    if (_supabaseUrl.isEmpty || _supabaseKey.isEmpty) return null;
+    for (final code in codes) {
+      try {
+        final uri = Uri.parse('${_supabaseUrl.replaceFirst(RegExp(r'/+$'), '')}/rest/v1/product_barcodes')
+            .replace(queryParameters: {
+          'select': 'barcode,products!inner(name,brand,pack_value,pack_unit,image_url,source_url)',
+          'barcode': 'eq.$code',
+          'limit': '1',
+        });
+        final res = await http.get(uri, headers: {
+          'apikey': _supabaseKey,
+          'Authorization': 'Bearer $_supabaseKey',
+          'Accept': 'application/json',
+        }).timeout(const Duration(seconds: 12));
+        if (res.statusCode != 200) continue;
+        final rows = jsonDecode(utf8.decode(res.bodyBytes));
+        if (rows is! List || rows.isEmpty || rows.first is! Map) continue;
+        final row = Map<String, dynamic>.from(rows.first as Map);
+        final product = row['products'];
+        if (product is! Map) continue;
+        final p = Map<String, dynamic>.from(product);
+        final name = (p['name'] ?? '').toString().trim();
+        if (name.isEmpty) continue;
+        final pack = [p['pack_value'], p['pack_unit']].where((v) => v != null && '$v'.isNotEmpty).join(' ');
+        return {
+          'code': code,
+          'barcode': code,
+          'product_name': name,
+          'brands': p['brand'] ?? '',
+          'quantity': pack,
+          'image_front_url': p['image_url'],
+          'image_url': p['image_url'],
+          'product_url': p['source_url'],
+          'ingredients_text': '',
+          'source': 'Shopoclick',
+        };
+      } catch (_) {
+        // The public catalogue is optional; continue with Open Food Facts.
+      }
+    }
+    return null;
   }
 
   /// Open Prices contains community-submitted observations, not live stock.
@@ -114,7 +216,7 @@ class ProductData {
         ].whereType<String>().join(' ').toLowerCase();
         if (!cityValue.contains(normalizedCity)) continue;
         final currency = '${row['currency'] ?? ''}'.toUpperCase();
-        if (currency != 'RUB') continue;
+        if (currency.isEmpty) continue;
         final storeName = '${locMap['osm_name'] ?? locMap['name'] ?? locMap['osm_display_name'] ?? ''}';
         if (!_matchesStore(storeName)) continue;
         final price = double.tryParse('${row['price'] ?? ''}');
@@ -193,7 +295,7 @@ class ProductData {
       if (raw is! Map) continue;
       final row = Map<String, dynamic>.from(raw);
       final price = double.tryParse('${row['price'] ?? ''}');
-      if (price == null || price <= 0 || '${row['currency']}' != 'RUB') continue;
+      if (price == null || price <= 0 || '${row['currency'] ?? ''}'.trim().isEmpty) continue;
       final cityRow = row['cities'] is Map ? row['cities'] as Map : const {};
       final storeRow = row['stores'] is Map ? row['stores'] as Map : const {};
       final storeName = '${storeRow['chain'] ?? storeRow['name'] ?? ''}';

@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import 'ai.dart';
 import 'media.dart';
@@ -212,6 +214,30 @@ class RecipeCard extends StatefulWidget {
 
 class _RecipeCardState extends State<RecipeCard> {
   Map<String, dynamic> get r => widget.recipe;
+  late int _servings;
+  @override
+  void initState() {
+    super.initState();
+    _servings = (r['servings'] is num ? (r['servings'] as num).toInt() : Store.people).clamp(1, 20).toInt();
+  }
+
+  String _scaledQty(String raw) {
+    final base = (r['servings'] is num ? (r['servings'] as num).toDouble() : 2.0).clamp(1, 100);
+    final factor = _servings / base;
+    return raw.replaceFirstMapped(RegExp(r'^\s*(\d+(?:[.,]\d+)?)'), (m) {
+      final value = double.tryParse(m.group(1)!.replaceAll(',', '.'));
+      if (value == null) return m.group(0)!;
+      final scaled = value * factor;
+      final text = scaled == scaled.roundToDouble() ? scaled.toInt().toString() : scaled.toStringAsFixed(1).replaceAll('.', ',');
+      return '${m.group(0)!.startsWith(' ') ? ' ' : ''}$text';
+    });
+  }
+
+  Future<void> _startTimer(String step) async {
+    final match = RegExp(r'(\d+)\s*(?:минут|мин\b)', caseSensitive: false).firstMatch(step);
+    final minutes = match == null ? 5 : int.tryParse(match.group(1)!) ?? 5;
+    await showDialog<void>(context: context, builder: (c) => _StepTimerDialog(minutes: minutes));
+  }
 
   Widget _macro(String label, dynamic v, Color color) => Expanded(
         child: Container(
@@ -274,29 +300,47 @@ class _RecipeCardState extends State<RecipeCard> {
             ]),
             const SizedBox(height: 14),
           ],
-          Text(
-            r['servings'] != null ? 'Ингредиенты · порций: ${r['servings']}' : 'Ингредиенты',
-            style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
-          ),
+          if (ings.isNotEmpty) ...[
+            Builder(builder: (context) {
+              final have = ings.where((e) => e is Map && e['have'] == true).length;
+              final ratio = have / ings.length;
+              return Padding(padding: const EdgeInsets.only(bottom: 10), child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [Text('Совпадение с холодильником', style: muted.copyWith(fontSize: 12)),
+                    const Spacer(), Text('$have из ${ings.length}', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12))]),
+                  const SizedBox(height: 5), LinearProgressIndicator(value: ratio, minHeight: 5,
+                    borderRadius: BorderRadius.circular(8)),
+                ]));
+            }),
+          ],
+          Row(children: [
+            Expanded(child: Text('Ингредиенты · $_servings порц.',
+              style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800))),
+            IconButton(visualDensity: VisualDensity.compact, onPressed: _servings > 1 ? () => setState(() => _servings--) : null,
+              icon: const Icon(Icons.remove_circle_outline, size: 20)),
+            Text('$_servings', style: const TextStyle(fontWeight: FontWeight.w800)),
+            IconButton(visualDensity: VisualDensity.compact, onPressed: _servings < 20 ? () => setState(() => _servings++) : null,
+              icon: const Icon(Icons.add_circle_outline, size: 20)),
+          ]),
           const SizedBox(height: 6),
-          for (final e in ings)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Padding(
-                  padding: const EdgeInsets.only(top: 1),
-                  child: Icon(
-                    (e is Map && e['have'] == true) ? Icons.check_circle : Icons.shopping_cart_outlined,
-                    size: 18,
-                    color: (e is Map && e['have'] == true) ? scheme.primary : kWarn,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(child: Text(e is Map ? _s(e['name']) : _s(e))),
-                const SizedBox(width: 8),
-                Text(e is Map ? _s(e['qty']) : '', style: muted),
-              ]),
-            ),
+          for (var i = 0; i < ings.length; i++)
+            Builder(builder: (context) {
+              final e = ings[i];
+              final key = '$i';
+              final checks = Store.recipeChecks(title);
+              final checked = checks[key] == true;
+              final name = e is Map ? _s(e['name']) : _s(e);
+              final qty = e is Map ? _scaledQty(_s(e['qty'])) : '';
+              return Padding(padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(children: [
+                  Checkbox(value: checked, visualDensity: VisualDensity.compact,
+                    onChanged: (v) { Store.setRecipeCheck(title, key, v == true); setState(() {}); }),
+                  Expanded(child: Text(name, style: TextStyle(
+                    decoration: checked ? TextDecoration.lineThrough : null,
+                    color: checked ? scheme.onSurfaceVariant : null))),
+                  const SizedBox(width: 8), Text(qty, style: muted),
+                ]));
+            }),
           const SizedBox(height: 14),
           Text('Приготовление',
               style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800)),
@@ -318,6 +362,8 @@ class _RecipeCardState extends State<RecipeCard> {
                 ),
                 const SizedBox(width: 10),
                 Expanded(child: Text(_s(steps[i]), style: const TextStyle(height: 1.4))),
+                IconButton(tooltip: 'Таймер шага', visualDensity: VisualDensity.compact,
+                  onPressed: () => _startTimer(_s(steps[i])), icon: const Icon(Icons.timer_outlined, size: 20)),
               ]),
             ),
           if (_s(r['tip']).isNotEmpty) ...[
@@ -353,6 +399,12 @@ class _RecipeCardState extends State<RecipeCard> {
                 icon: const Icon(Icons.add_shopping_cart),
                 label: const Text('В покупки'),
               ),
+              OutlinedButton.icon(
+                onPressed: () => Navigator.push(context, MaterialPageRoute(
+                  builder: (_) => CookingModePage(recipe: Map<String, dynamic>.from(r)))),
+                icon: const Icon(Icons.soup_kitchen_outlined),
+                label: const Text('Готовить'),
+              ),
               FilledButton.icon(
                 onPressed: () => cooked(context, r),
                 icon: const Icon(Icons.check),
@@ -363,6 +415,90 @@ class _RecipeCardState extends State<RecipeCard> {
         ],
       ),
     );
+  }
+}
+
+/// Полноэкранный пошаговый режим готовки.
+class CookingModePage extends StatefulWidget {
+  final Map<String, dynamic> recipe;
+  const CookingModePage({super.key, required this.recipe});
+  @override
+  State<CookingModePage> createState() => _CookingModePageState();
+}
+
+class _CookingModePageState extends State<CookingModePage> {
+  int step = 0;
+  @override
+  Widget build(BuildContext context) {
+    final steps = (widget.recipe['steps'] as List? ?? []).map((e) => e.toString()).toList();
+    final title = '${widget.recipe['title'] ?? 'Готовка'}';
+    if (steps.isEmpty) return Scaffold(appBar: AppBar(title: Text(title)), body: const Center(child: Text('Шаги рецепта не найдены.')));
+    return Scaffold(
+      appBar: AppBar(title: const Text('Режим готовки'), actions: [
+        IconButton(tooltip: 'Таймер', onPressed: () async {
+          final m = RegExp(r'(\d+)\s*(?:минут|мин\b)', caseSensitive: false).firstMatch(steps[step]);
+          await showDialog<void>(context: context, builder: (_) => _StepTimerDialog(minutes: m == null ? 5 : int.tryParse(m.group(1)!) ?? 5));
+        }, icon: const Icon(Icons.timer_outlined)),
+      ]),
+      body: SafeArea(child: Padding(padding: const EdgeInsets.all(22), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(title, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+          const SizedBox(height: 18), LinearProgressIndicator(value: (step + 1) / steps.length, minHeight: 6),
+          const SizedBox(height: 10), Text('ШАГ ${step + 1} ИЗ ${steps.length}', style: const TextStyle(letterSpacing: 1.1, fontWeight: FontWeight.w800)),
+          const Spacer(),
+          Center(child: Text('${step + 1}', style: TextStyle(fontSize: 64, fontWeight: FontWeight.w800, color: Theme.of(context).colorScheme.primary))),
+          const SizedBox(height: 20), Text(steps[step], textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall?.copyWith(height: 1.35)),
+          const Spacer(),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(onPressed: step > 0 ? () => setState(() => step--) : null,
+              icon: const Icon(Icons.chevron_left), label: const Text('Назад'))),
+            const SizedBox(width: 10),
+            Expanded(child: FilledButton.icon(onPressed: step < steps.length - 1
+              ? () => setState(() => step++) : () => Navigator.pop(context),
+              icon: Icon(step < steps.length - 1 ? Icons.chevron_right : Icons.check),
+              label: Text(step < steps.length - 1 ? 'Далее' : 'Готово'))),
+          ]),
+        ]))),
+    );
+  }
+}
+
+class _StepTimerDialog extends StatefulWidget {
+  final int minutes;
+  const _StepTimerDialog({required this.minutes});
+  @override
+  State<_StepTimerDialog> createState() => _StepTimerDialogState();
+}
+
+class _StepTimerDialogState extends State<_StepTimerDialog> {
+  Timer? timer;
+  late int remaining;
+  bool running = false;
+  @override
+  void initState() { super.initState(); remaining = widget.minutes.clamp(1, 180).toInt() * 60; }
+  @override
+  void dispose() { timer?.cancel(); super.dispose(); }
+  void start() {
+    timer?.cancel(); setState(() => running = true);
+    timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (remaining <= 1) { t.cancel(); if (mounted) setState(() { remaining = 0; running = false; }); }
+      else if (mounted) setState(() => remaining--);
+    });
+  }
+  @override
+  Widget build(BuildContext context) {
+    final mm = (remaining ~/ 60).toString().padLeft(2, '0');
+    final ss = (remaining % 60).toString().padLeft(2, '0');
+    return AlertDialog(title: const Text('Таймер готовки'),
+      content: Column(mainAxisSize: MainAxisSize.min, children: [
+        Text('$mm:$ss', style: const TextStyle(fontSize: 42, fontWeight: FontWeight.w800, fontFeatures: [FontFeature.tabularFigures()])),
+        Text(remaining == 0 ? 'Время вышло!' : running ? 'Таймер запущен' : 'Оценочное время шага'),
+      ]),
+      actions: [
+        TextButton(onPressed: () { timer?.cancel(); setState(() { remaining = widget.minutes.clamp(1, 180).toInt() * 60; running = false; }); }, child: const Text('Сбросить')),
+        FilledButton(onPressed: remaining == 0 ? () => Navigator.pop(context) : running ? null : start,
+          child: Text(remaining == 0 ? 'Закрыть' : 'Старт')),
+      ]);
   }
 }
 

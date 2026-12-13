@@ -8,6 +8,7 @@ class NavBus {
   static const chef = 2;
   static const plan = 3;
   static const shopping = 4;
+  static const tools = 5;
 
   static final ValueNotifier<int> tab = ValueNotifier<int>(fridge);
   static String? pendingMode;
