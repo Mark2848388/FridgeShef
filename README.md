@@ -1,166 +1,72 @@
-# FridgeChef 3.0
+# FridgeChef 4.0
 
-Обновление существующего Flutter-приложения FridgeChef. Существующие локальные данные
-SharedPreferences сохраняются: расширение модели `Product` читает старый JSON и
-добавляет необязательные поля, не требуя миграции пользовательских данных.
+Flutter-приложение для холодильника, рецептов, планирования питания и кухонных покупок.
 
-## Что добавлено в 3.0
+## Что есть в версии 4.0
 
-- Реальный Android-сканер штрихкодов на `mobile_scanner`: EAN-13, EAN-8, UPC-A,
-  UPC-E и QR. При неизвестном коде доступно ручное добавление.
-- Поиск карточки товара по штрихкоду через Open Food Facts API v3.
-- Получение точного изображения только из карточки найденного штрихкода; если
-  изображения нет, UI использует нейтральную заглушку.
-- Сохранение штрихкода, бренда, упаковки, URL, источника и даты добавления продукта в локальной модели; старые записи остаются без выдуманной даты покупки.
-- История последних 100 сканирований.
-- Вызов поиска цен Open Prices для точного штрихкода с фильтром по явно совпадающему
-  городу; для Shopoclick подключено чтение загруженного в Supabase каталога с точным
-  сопоставлением названия, бренда и фасовки. Отображается дата наблюдения и отметка свежести (до 14 дней); пустой результат
-  не трактуется как отсутствие товара в магазине.
-- В корзине доступны фотографии распознанных товаров и переход к найденным наблюдениям цен;
-  добавлен фильтр сетей «Все магазины», «Пятёрочка», «Магнит», «Перекрёсток».
-- ИИ больше не должен генерировать фиктивные цены: планировщик оставляет стоимость
-  неподтверждённой, пока не найдено ценовое наблюдение.
-- В планировании добавлен срок 30 дней; ИИ-оценки стоимости скрыты, если нет проверенного источника.
-- SQL-схема Supabase и Edge Function для импорта Shopoclick JSON/GZIP-выгрузки.
-- Android CAMERA permission в скрипте подготовки платформы CI.
+### Сохранено из 3.1
+- Сканирование штрихкодов EAN/UPC и поиск карточки продукта через Open Food Facts.
+- Каталог Shopoclick в Supabase, если владелец проекта подключил разрешённую городскую JSON/GZIP-выгрузку.
+- Open Prices: показываются реальные наблюдения с датой и городом, а не придуманные цены.
+- «Рецепт дня», фильтры, история приготовленного, избранное, управление порциями, список ингредиентов и пошаговый режим готовки.
+- Списание использованных продуктов из холодильника после приготовления.
+- ИИ-генератор рецептов и недельный/месячный план питания.
 
-## API и источники
+### Новые инструменты 4.0
+- Supabase Auth: регистрация и вход по email/паролю.
+- Синхронизация холодильника, списка покупок, плана питания, коллекций, расходов и записей питания в Supabase.
+- Локальные данные продолжают работать без интернета; синхронизация запускается вручную из вкладки «Ещё».
+- Семейные группы с кодом приглашения и общей облачной корзиной покупок.
+- Учёт калорий, белков, жиров и углеводов.
+- Учёт расходов на продукты.
+- Создание коллекций/папок рецептов.
+- Несколько кухонных таймеров.
+- Голосовые команды на русском: «добавь молоко», «открой холодильник», «открой рецепты», «открой покупки», «открой рацион».
+- ИИ-подбор замен ингредиентов с пропорциями и пояснениями.
 
-### Open Food Facts
+## Supabase уже подключён
 
-`GET https://world.openfoodfacts.org/api/v3/product/{barcode}.json`
+Проект FridgeChef создан в Supabase и подключён к приложению через публичный publishable key. Секретный `service_role` ключ не находится в Flutter-коде и не должен добавляться в APK.
 
-Используется для названия, бренда, количества/фасовки, состава и изображения.
-Данные открытые, но полнота карточек зависит от сообщества. В приложении задан
-идентифицирующий User-Agent. Соблюдайте актуальные лимиты и правила API:
-https://openfoodfacts.github.io/documentation/docs/Product-Opener/api/
+- Project ref: `gbkdvhgavxktuokavmyk`
+- URL: `https://gbkdvhgavxktuokavmyk.supabase.co`
+- Регион: EU Central (Frankfurt)
+- Dashboard: https://supabase.com/dashboard/project/gbkdvhgavxktuokavmyk
 
-### Open Prices
+В базе созданы таблицы каталога, штрихкодов, цен, холодильника, списков покупок, планов питания, профилей, семей, питания, коллекций, расходов и истории готовки. RLS включён на всех таблицах `public`. Политики семейного доступа проверены; Supabase database advisors после изменений не показывают предупреждений.
 
-`GET https://prices.openfoodfacts.org/api/v1/prices?product_code={barcode}`
+Миграции проекта соответствуют применённой истории Supabase (`supabase/migrations/`). Основная схема и финальные политики собраны в `20261213115225_fridgechef_initial_schema.sql` и `20261213115406_fridgechef_personal_features_and_family.sql`; последующие файлы фиксируют шаги, которые были применены при настройке облачного проекта. Не запускайте старые миграции повторно поверх существующей базы вручную.
+## Настройка авторизации
 
-Это пользовательские наблюдения цены, часто с подтверждением фотографией чека/ценника,
-а не каталог гарантированного наличия или live-цены. Приложение принимает наблюдения
-только при явном совпадении города с городом в настройках. Источник:
-https://prices.openfoodfacts.org/api/docs
+В Supabase Dashboard откройте Authentication → Providers → Email и проверьте, что Email provider включён. Если включено подтверждение email, после регистрации нужно открыть письмо и подтвердить адрес, затем войти в приложение.
 
-### Shopoclick
+## Сборка APK
 
-Shopoclick is integrated as a **server-side JSON/GZIP feed importer**, not as a
-public unauthenticated API. The mobile app never downloads a private feed URL or
-stores a server secret. The Edge Function downloads the city feed, imports
-products, product images, store chains and dated price observations into Supabase.
-The app reads only the resulting public catalogue using a Supabase publishable key.
+В GitHub Actions используется Flutter stable, Android platform генерируется автоматически, `scripts/patch_android.py` добавляет CAMERA и RECORD_AUDIO permissions, затем собирается release APK.
 
-According to the published Shopoclick data page checked on 13 December 2026:
-- 18 Russian cities are listed, including Moscow and Saint Petersburg; Orenburg is
-  not in the published list.
-- A city file contains `products`, `prices`, `stores`, `categories` and
-  `attribution` blocks; the file is a gzip-compressed JSON, around 5 MB.
-- Cities are refreshed approximately twice per week.
-- The free personal-project/research use requires an active “Цены: Шопоклик”
-  link on every screen/page showing their prices. The data must not be resold
-  or passed to third parties.
-- Store coverage depends on the selected city and its actual feed. The app must
-  not infer stock from the presence/absence of a price observation.
-
-Request the feed from https://shopoclick.ru/dannye. The request form/provider
-must issue the city-specific feed URL; FridgeChef cannot generate that private
-URL itself. Until it is issued and configured, Shopoclick prices remain
-unavailable (no sample or guessed prices are displayed).
-
-The importer accepts only HTTPS feed URLs, handles gzip, uses string-safe
-external IDs, imports product image URLs into `product_images`, and writes
-dated price observations. It validates required blocks and records success or
-failure in `price_update_logs`.
-
-## Supabase setup
-
-1. Создайте/выберите проект Supabase.
-2. Откройте SQL Editor и выполните:
-   `supabase/migrations/202612130001_fridgechef_v3.sql`
-3. В Edge Function Secrets задайте:
-   - `SUPABASE_URL`
-   - `SUPABASE_SERVICE_ROLE_KEY` (только серверный secret, никогда не в APK)
-   - `IMPORT_SECRET` (длинный случайный секрет для защиты вызова функции)
-   - `SHOPOCLICK_FEED_URL` (персональная ссылка Shopoclick на JSON или GZIP JSON)
-   - `SHOPOCLICK_CITY` (точное название города из этой выгрузки)
-4. Добавьте GitHub Actions Secrets `SUPABASE_URL` и `SUPABASE_PUBLISHABLE_KEY`
-   (или передайте эти значения через `--dart-define` при локальной сборке APK).
-   Мобильное приложение использует только publishable key для чтения публичного каталога.
-5. Установите Supabase CLI и свяжите папку с проектом:
-   `supabase link --project-ref <PROJECT_REF>`
-6. Разверните функцию:
-   `supabase functions deploy import-shopoclick`
-7. Вызовите функцию POST-запросом с заголовком
-   `Authorization: Bearer <IMPORT_SECRET>`.
-8. Повторяйте импорт по расписанию через Supabase Cron/внешний scheduler с частотой,
-   разрешённой вашим тарифом/условиями выгрузки.
-
-Миграция создаёт каталог, наблюдения цен, списки покупок, историю сканирований,
-рецепты, избранное и журнал импорта; включает RLS. Каталог читается публично, а
-пользовательские данные ограничены `auth.uid()`. Мобильное приложение исходного архива не содержало Supabase URL, publishable key,
-авторизации или синхронизации. В версии 3.0 добавлено чтение публичного каталога
-цен Shopoclick из Supabase REST API при переданных `SUPABASE_URL` и
-`SUPABASE_PUBLISHABLE_KEY`; пользовательская авторизация и синхронизация личных
-данных между устройствами пока не активированы. Существующий локальный режим продолжает работать.
-
-## Shopoclick importer
-
-Edge Function импортирует только явно настроенный город. Она:
-- скачивает предоставленный владельцем проекта feed URL;
-- распаковывает gzip, если файл сжат;
-- проверяет структуру `products`, `stores`, `prices`;
-- upsert-ит каталог, магазины и датированные наблюдения;
-- пишет успешный/ошибочный результат в `price_update_logs`.
-
-Не используйте ссылку, полученную без разрешения Shopoclick. Не передавайте выгрузку
-третьим лицам и соблюдайте условия атрибуции/лицензии.
-
-## Android permissions and scanner
-
-GitHub Actions генерирует Android platform через `flutter create`, затем
-`scripts/patch_android.py` добавляет INTERNET, уведомления и CAMERA. Камера запрашивается
-плагином при открытии сканера. Проверьте разрешение камеры на реальном Android-устройстве.
-
-## Build APK
-
-1. Push проекта в `main` или `master`.
-2. Откройте GitHub → Actions → Build APK.
+1. Загрузите содержимое проекта в корень GitHub-репозитория.
+2. Push в `main`/`master` или запустите workflow вручную: Actions → Build APK.
 3. Скачайте artifact `FridgeChef-apk`.
 
-Для сборки с подключённым каталогом:
+Локальная сборка при установленном Flutter stable и Android SDK:
 
 ```bash
-flutter build apk --release \
-  --dart-define=SUPABASE_URL=https://YOUR_PROJECT.supabase.co \
-  --dart-define=SUPABASE_PUBLISHABLE_KEY=sb_publishable_xxx
-```
-
-Локально (при установленном Flutter stable и Android SDK):
-
-```bash
-flutter create --platforms=android --org com.fridgechef --project-name fridgechef .
 flutter pub get
 dart run flutter_launcher_icons
 python3 scripts/patch_android.py
 flutter build apk --release
 ```
 
-## Что требует внешнего доступа / ещё не подключено
+## Важные ограничения и что требует отдельного подключения
 
-- Shopoclick: персональная ссылка JSON по каждому городу и соблюдение условий доступа.
-- Оренбург: отдельный разрешённый источник цен; Shopoclick в опубликованном перечне города не показывает.
-- Перекрёсток/Пятёрочка/Магнит: фактическое присутствие каждой сети подтверждается только конкретной городской выгрузкой.
-- Supabase cloud sync/auth: требуется проект, URL и publishable key; в исходном ZIP их не было.
-- Push price alerts: для фонового обновления нужны настроенный backend/scheduler и разрешения ОС.
-- Полноценная multi-store корзина с пересчётом цены за кг/л требует импорта фасовок и unit-price полей из партнёрского фида; не выдаётся как готовая функция без данных.
-- Распознавание продуктов по фото не добавлено: не найден настроенный/разрешённый CV endpoint и не было ключей модели.
+- **Распознавание фото холодильника:** камера и выбор снимка добавлены, но автоматический анализ изображения не активирован. Текущий подключённый текстовый AI endpoint не является vision-моделью. Нужен отдельный совместимый vision endpoint/API key; изображение нельзя считать распознанным без него.
+- **Голос:** команды работают через системное распознавание речи Android; доступность зависит от языка/службы распознавания и разрешения микрофона.
+- **Таймеры:** несколько таймеров работают, пока приложение активно. Для гарантированного срабатывания после закрытия приложения нужен отдельный механизм системных уведомлений/фонового планирования.
+- **Коллекции:** создание и удаление папок работает; полноценное прикрепление конкретных рецептов к папкам ещё нужно добавить в интерфейс рецепта.
+- **Семейный режим:** создание группы, вступление по коду и общая облачная корзина поддерживаются. Для семейного обмена холодильником и профилями потребуется отдельное расширение UI.
+- **Shopoclick:** требуется личная разрешённая ссылка на выгрузку для конкретного города и секреты Edge Function. Оренбург в опубликованном перечне городов не указан. До подключения выгрузки приложение не показывает выдуманные цены.
+- **ИИ:** используется текущий прокси, указанный в `lib/store.dart`. Если владелец прокси изменит URL, модель или лимиты, ИИ-функции могут перестать отвечать.
 
-## Tests / verification
+## Проверка
 
-В среде подготовки архива Flutter/Dart SDK отсутствовал, поэтому `flutter analyze`,
-Android build и тест камеры на физическом устройстве выполнить здесь невозможно.
-Перед публикацией запустите их в GitHub Actions/локальной Flutter-среде. Не считайте
-APK проверенным до успешного CI build и теста камеры на Android.
+В рабочем контейнере нет Flutter/Dart SDK, поэтому здесь не удалось выполнить `flutter pub get`, `dart analyze` или Android release build. Перед установкой APK обязательно запустите GitHub Actions. Проверьте регистрацию, вход, синхронизацию, сканер, микрофон и таймеры на реальном Android-устройстве.

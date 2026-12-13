@@ -8,6 +8,7 @@ import 'ai.dart';
 import 'store.dart';
 import 'supabase_service.dart';
 import 'widgets.dart';
+import 'theme.dart';
 
 class ToolsScreen extends StatefulWidget {
   const ToolsScreen({super.key});
