@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'barcode_scanner.dart';
 import 'ai.dart';
 import 'nav.dart';
 import 'settings_screen.dart';
@@ -32,6 +33,17 @@ class _FridgeScreenState extends State<FridgeScreen> {
     if (mounted && NavBus.tab.value == NavBus.fridge) {
       setState(() => items = Store.loadProducts());
     }
+  }
+
+  Future<void> _scan() async {
+    final product = await Navigator.push<Product>(context,
+      MaterialPageRoute(builder: (_) => const BarcodeScannerPage()));
+    if (product == null || !mounted) return;
+    setState(() {
+      items.add(product);
+      Store.saveProducts(items);
+    });
+    snack(context, 'Добавлено: ${product.name}');
   }
 
   Future<void> _bulk() async {
@@ -261,7 +273,11 @@ class _FridgeScreenState extends State<FridgeScreen> {
         onTap: () => _form(p),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
         child: Row(children: [
-          EmojiBox(foodEmoji(p.name), color: c),
+          if (p.imageUrl != null && p.imageUrl!.startsWith('https://'))
+            ClipRRect(borderRadius: BorderRadius.circular(12), child: Image.network(
+              p.imageUrl!, width: 48, height: 48, fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => EmojiBox(foodEmoji(p.name), color: c)))
+          else EmojiBox(foodEmoji(p.name), color: c),
           const SizedBox(width: 12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -269,10 +285,17 @@ class _FridgeScreenState extends State<FridgeScreen> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+              if (p.brand?.isNotEmpty == true)
+                Text(p.brand!, style: TextStyle(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 12)),
               if (p.qty.isNotEmpty)
                 Text(p.qty,
                     style: TextStyle(
                         color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 13)),
+              if (p.purchasedAt != null)
+                Text('Куплен: ${p.purchasedAt!.day.toString().padLeft(2, '0')}.${p.purchasedAt!.month.toString().padLeft(2, '0')}.${p.purchasedAt!.year}',
+                    style: TextStyle(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant, fontSize: 11)),
             ]),
           ),
           Pill(_daysText(d), color: c),
@@ -286,6 +309,7 @@ class _FridgeScreenState extends State<FridgeScreen> {
     return Scaffold(
       body: CustomScrollView(slivers: [
         bigBar(context, 'Мой холодильник', actions: [
+          IconButton(tooltip: 'Сканировать штрихкод', onPressed: _scan, icon: const Icon(Icons.qr_code_scanner)),
           if (items.isNotEmpty)
             IconButton(
                 tooltip: 'Очистить всё',

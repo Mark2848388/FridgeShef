@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'barcode_scanner.dart';
+import 'product_data.dart';
+import 'media.dart';
 import 'ai.dart';
 import 'nav.dart';
 import 'store.dart';
@@ -32,6 +35,69 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
   }
 
   void _save() => Store.saveShopping(list);
+
+  Future<void> _scan() async {
+    final p = await Navigator.push<Product>(context,
+      MaterialPageRoute(builder: (_) => const BarcodeScannerPage()));
+    if (p == null || !mounted) return;
+    Store.addShopping([{
+      'item': p.name, 'qty': p.qty, 'barcode': p.barcode,
+      'brand': p.brand, 'imageUrl': p.imageUrl,
+      'productUrl': p.productUrl, 'source': p.source, 'done': false
+    }]);
+    setState(() => list = Store.shopping);
+  }
+
+  Future<void> _showPrices(Map<String, dynamic> item) async {
+    final barcode = (item['barcode'] ?? '').toString();
+    if (barcode.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Для поиска цен нужен штрихкод товара.')));
+      return;
+    }
+    final city = Store.city.trim();
+    if (city.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Сначала укажи город в настройках.')));
+      return;
+    }
+    showDialog<void>(context: context, barrierDismissible: false,
+      builder: (_) => const AlertDialog(content: Row(children: [
+        CircularProgressIndicator(), SizedBox(width: 16), Expanded(child: Text('Ищу подтверждённые наблюдения цен…'))
+      ])));
+    try {
+      final prices = await ProductData.pricesByBarcode(barcode, city, productInfo: item);
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      showDialog<void>(context: context, builder: (c) => AlertDialog(
+        title: Text('Цены · ${item['item']}'),
+        content: SizedBox(width: double.maxFinite, child: prices.isEmpty
+          ? const Text('В Open Prices нет наблюдений для этого штрихкода в указанном городе. Это не означает отсутствие товара в магазинах.')
+          : ListView(shrinkWrap: true, children: prices.map((p) => ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('${p.price.toStringAsFixed(2)} ${p.currency} · ${p.store}'),
+              subtitle: Text('${p.city} · ${p.observedAt?.toIso8601String().substring(0, 10) ?? 'дата неизвестна'} · ${p.isFresh ? 'свежее наблюдение' : 'устаревшее наблюдение'} · ${p.source}${p.unitPrice == null ? '' : ' · ${p.unitPrice!.toStringAsFixed(2)} ₽/${p.unit ?? 'кг/л'}'}'),
+              trailing: const Icon(Icons.open_in_new),
+              onTap: p.url == null ? null : () => launchPriceSource(p.url!),
+            )).toList())),
+        actions: [
+          if (prices.any((p) => p.source == 'Shopoclick'))
+            TextButton(onPressed: () => Media.open(Uri.parse('https://shopoclick.ru')),
+              child: const Text('Цены: Shopoclick')),
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Закрыть')),
+        ],
+      ));
+    } catch (e) {
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).pop();
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Ошибка поиска цен: $e')));
+    }
+  }
+
+  Future<void> launchPriceSource(String url) async {
+    // Source links are displayed for attribution; the browser can open the API record.
+    await Media.open(Uri.parse(url));
+  }
 
   Future<void> _add() async {
     final name = TextEditingController(), qty = TextEditingController();
@@ -84,13 +150,23 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
     final done = list.where((e) => e['done'] == true).toList();
     if (done.isEmpty) return;
     setState(() => busy = true);
-    List<Product> added;
-    try {
-      added = await Ai.parseList(done.map((e) => '${e['item']} ${e['qty'] ?? ''}'.trim()).join(', '));
-    } catch (_) {
-      added = done
-          .map((e) => Product(e['item'].toString(), qty: (e['qty'] ?? '').toString()))
-          .toList();
+    final added = <Product>[];
+    final scanned = done.where((e) => (e['barcode'] ?? '').toString().isNotEmpty);
+    for (final e in scanned) {
+      added.add(Product(e['item'].toString(), qty: (e['qty'] ?? '').toString(),
+        barcode: e['barcode']?.toString(), brand: e['brand']?.toString(),
+        imageUrl: e['imageUrl']?.toString(), productUrl: e['productUrl']?.toString(),
+        source: e['source']?.toString()));
+    }
+    final manual = done.where((e) => (e['barcode'] ?? '').toString().isEmpty).toList();
+    if (manual.isNotEmpty) {
+      try {
+        added.addAll(await Ai.parseList(manual.map((e) =>
+          '${e['item']} ${e['qty'] ?? ''}'.trim()).join(', ')));
+      } catch (_) {
+        added.addAll(manual.map((e) => Product(e['item'].toString(),
+          qty: (e['qty'] ?? '').toString())));
+      }
     }
     final items = Store.loadProducts()..addAll(added);
     Store.saveProducts(items);
@@ -131,6 +207,12 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
         onTap: toggle,
         padding: const EdgeInsets.fromLTRB(6, 4, 12, 4),
         child: Row(children: [
+          if ((it['imageUrl'] ?? '').toString().startsWith('https://'))
+            ClipRRect(borderRadius: BorderRadius.circular(9), child: Image.network(
+              it['imageUrl'].toString(), width: 48, height: 48, fit: BoxFit.cover,
+              errorBuilder: (_, __, ___) => EmojiBox(foodEmoji('${it['item']}'), size: 48))),
+          if (!((it['imageUrl'] ?? '').toString().startsWith('https://')))
+            EmojiBox(foodEmoji('${it['item']}'), size: 48),
           Checkbox(
             value: done,
             onChanged: (_) => toggle(),
@@ -147,11 +229,16 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
                   color: done ? s.onSurfaceVariant : null,
                 ),
               ),
+              if ((it['brand'] ?? '').toString().trim().isNotEmpty)
+                Text('${it['brand']}', style: TextStyle(fontSize: 12, color: s.onSurfaceVariant)),
               if (qty.isNotEmpty)
                 Text(qty, style: TextStyle(fontSize: 13, color: s.onSurfaceVariant)),
             ]),
           ),
-          if (price > 0) Pill('≈ ${price.round()} ₽', color: done ? Colors.grey : null),
+          if (price > 0 && it['price_status'] == 'verified') Pill('${price.round()} ₽', color: done ? Colors.grey : null),
+          if ((it['barcode'] ?? '').toString().isNotEmpty)
+            IconButton(tooltip: 'Проверить реальные наблюдения цен',
+              onPressed: () => _showPrices(it), icon: const Icon(Icons.price_check)),
         ]),
       ),
     );
@@ -163,13 +250,14 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
     final left = list.where((e) => e['done'] != true).toList();
     num sum = 0;
     for (final e in left) {
-      sum += toNum(e['price']);
+      if (e['price_status'] == 'verified') sum += toNum(e['price']);
     }
     final anyDone = list.any((e) => e['done'] == true);
 
     return Scaffold(
       body: CustomScrollView(slivers: [
         bigBar(context, 'Покупки', actions: [
+          IconButton(tooltip: 'Сканировать штрихкод', onPressed: _scan, icon: const Icon(Icons.qr_code_scanner)),
           if (list.isNotEmpty)
             IconButton(
                 tooltip: 'Очистить список',

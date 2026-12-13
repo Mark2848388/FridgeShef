@@ -6,6 +6,8 @@ s = open(m, encoding='utf-8').read()
 perms = (
     '<uses-permission android:name="android.permission.INTERNET"/>\n'
     '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n'
+    '    <uses-permission android:name="android.permission.CAMERA"/>\n'
+    '    <uses-feature android:name="android.hardware.camera" android:required="false"/>\n'
     '    <application'
 )
 s = s.replace('<application', perms, 1)
@@ -31,11 +33,13 @@ groovy = 'android/app/build.gradle'
 if os.path.exists(kts):
     g = open(kts, encoding='utf-8').read()
     g = g.replace('compileOptions {', 'compileOptions {\n        isCoreLibraryDesugaringEnabled = true', 1)
+    g = g.replace('minSdk = flutter.minSdkVersion', 'minSdk = 23', 1)
     g += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
     open(kts, 'w', encoding='utf-8').write(g)
 else:
     g = open(groovy, encoding='utf-8').read()
     g = g.replace('compileOptions {', 'compileOptions {\n        coreLibraryDesugaringEnabled true', 1)
+    g = g.replace('minSdkVersion flutter.minSdkVersion', 'minSdkVersion 23', 1)
     g += '\ndependencies {\n    coreLibraryDesugaring "com.android.tools:desugar_jdk_libs:2.1.4"\n}\n'
     open(groovy, 'w', encoding='utf-8').write(g)
 print('android patched')

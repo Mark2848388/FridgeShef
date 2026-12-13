@@ -180,14 +180,6 @@ class Ai {
     return Map<String, dynamic>.from(_json(text) as Map);
   }
 
-  static num _sum(Map<String, dynamic> plan) {
-    num t = 0;
-    for (final s in (plan['shopping'] as List? ?? [])) {
-      if (s is Map) t += toNum(s['price']);
-    }
-    return t;
-  }
-
   static Future<Map<String, dynamic>> _planOnce(String prompt) async {
     final text = await _call(prompt, _sys, maxTokens: 9000);
     return Map<String, dynamic>.from(_json(text) as Map);
@@ -202,11 +194,9 @@ class Ai {
     var budgetText = 'Бюджет не ограничен, но не расточительствуй.';
     if (budget != null && budget > 0) {
       final perDay = (budget / days / people).round();
-      budgetText = 'БЮДЖЕТ НА ВЕСЬ СПИСОК ПОКУПОК: $budget ₽ (это около $perDay ₽ на человека в день). '
-          'Это жёсткий лимит: сумма price по всем позициям shopping НЕ должна его превышать. '
-          'Цель — потратить 85–100% бюджета: при щедром бюджете делай меню разнообразным и вкусным '
-          '(рыба, мясо, сыры, фрукты, свежие овощи), при скромном — опирайся на крупы, макароны, '
-          'яйца, курицу, сезонные овощи, повторяй блюда и готовь с запасом.';
+      budgetText = 'Целевой бюджет пользователя: $budget ₽ (около $perDay ₽ на человека в день). '
+          'Учитывай его при выборе доступных продуктов и размера порций, но НЕ утверждай, '
+          'что итоговая стоимость укладывается в бюджет: цены ещё не подтверждены источником.';
     }
 
     final base = 'Составь рацион на $days дн. для $people чел. (завтрак, обед, ужин). '
@@ -214,52 +204,26 @@ class Ai {
         '$_dislikes'
         'Уже есть дома (НЕ покупай это): ${inv.isEmpty ? "ничего" : inv}.\n'
         'Любимые блюда: ${Store.history.isEmpty ? "нет данных" : Store.history.join(", ")}.\n'
-        'Список покупок — только то, чего нет дома, на ВСЕ дни, с реалистичными ценами в рублях '
-        'для города $city в указанных магазинах. price — стоимость всей позиции целиком '
-        '(за указанное qty), а не цена за кг. store — где выгоднее взять. kcal — калорийность '
-        'блюда на одну порцию.\n'
+        'Список покупок — только то, чего нет дома, на ВСЕ дни. НЕ придумывай цены, '
+        'магазины, наличие или скидки. price всегда null, store всегда пустая строка: '
+        'цены будут получены отдельно из проверяемых источников. kcal — калорийность блюда на порцию.\n'
         'Формат: {"days":[{"day":"День 1","meals":[{"type":"Завтрак","dish":"","kcal":400}]}],'
-        '"shopping":[{"item":"","qty":"1 кг","price":0,"store":""}]}';
+        '"shopping":[{"item":"","qty":"1 кг","price":null,"store":""}]}';
 
-    final tries = <Map<String, dynamic>>[];
-    var result = await _planOnce(base);
-    tries.add(result);
-
-    if (budget != null && budget > 0) {
-      for (var i = 0; i < 2; i++) {
-        final total = _sum(result);
-        String? fix;
-        if (total > budget) {
-          fix = 'ПРЕДЫДУЩИЙ ВАРИАНТ стоил $total ₽ — это БОЛЬШЕ бюджета $budget ₽. '
-              'Составь рацион ЗАНОВО строго дешевле: замени дорогие продукты на недорогие, '
-              'сократи объёмы, используй крупы, макароны, яйца, курицу, сезонные овощи. '
-              'Итог должен быть не больше $budget ₽.';
-        } else if (total < budget * 0.6) {
-          fix = 'ПРЕДЫДУЩИЙ ВАРИАНТ стоил всего $total ₽ при бюджете $budget ₽. '
-              'Составь рацион ЗАНОВО разнообразнее и сытнее: добавь рыбу, мясо, сыры, фрукты. '
-              'Итог должен быть в пределах $budget ₽, но не меньше ${(budget * 0.8).round()} ₽.';
-        }
-        if (fix == null) break;
-        result = await _planOnce('$base\n$fix');
-        tries.add(result);
+    final result = await _planOnce(base);
+    // No verified price feed is configured in the base project. Never treat
+    // model-generated numbers as market prices or use them to validate budget.
+    for (final item in (result['shopping'] as List? ?? [])) {
+      if (item is Map) {
+        item['price'] = null;
+        item['store'] = '';
+        item['price_status'] = 'unavailable';
       }
     }
-
-    // выбираем лучший вариант: из укладывающихся в бюджет — самый близкий к нему, иначе самый дешёвый
-    Map<String, dynamic> best = tries.first;
-    if (budget != null && budget > 0) {
-      final ok = tries.where((t) => _sum(t) <= budget).toList();
-      if (ok.isNotEmpty) {
-        ok.sort((a, b) => _sum(b).compareTo(_sum(a)));
-        best = ok.first;
-      } else {
-        tries.sort((a, b) => _sum(a).compareTo(_sum(b)));
-        best = tries.first;
-      }
-    }
-    best['total'] = _sum(best);
-    best['budget'] = budget;
-    return best;
+    result['total'] = null;
+    result['budget'] = budget;
+    result['price_status'] = 'no_verified_source';
+    return result;
   }
 
   // ── чат с шефом ──

@@ -6,7 +6,15 @@ class Product {
   String name;
   String qty;
   DateTime? expires;
-  Product(this.name, {this.qty = '', this.expires});
+  DateTime? purchasedAt;
+  String? barcode;
+  String? brand;
+  String? imageUrl;
+  String? productUrl;
+  String? source;
+  Product(this.name, {this.qty = '', this.expires, DateTime? purchasedAt,
+    this.barcode, this.brand, this.imageUrl, this.productUrl, this.source})
+      : purchasedAt = purchasedAt ?? DateTime.now();
 
   /// Сколько календарных дней осталось (0 — сегодня, отрицательное — просрочено).
   int? get daysLeft {
@@ -17,13 +25,27 @@ class Product {
   }
 
   Map<String, dynamic> toJson() =>
-      {'name': name, 'qty': qty, 'expires': expires?.toIso8601String()};
+      {'name': name, 'qty': qty, 'expires': expires?.toIso8601String(),
+       'purchasedAt': purchasedAt?.toIso8601String(),
+       'barcode': barcode, 'brand': brand, 'imageUrl': imageUrl,
+       'productUrl': productUrl, 'source': source};
 
-  factory Product.fromJson(Map<String, dynamic> j) => Product(
-        j['name'] as String,
-        qty: (j['qty'] ?? '') as String,
-        expires: j['expires'] == null ? null : DateTime.tryParse(j['expires']),
-      );
+  factory Product.fromJson(Map<String, dynamic> j) {
+    final product = Product(
+      j['name'] as String,
+      qty: (j['qty'] ?? '') as String,
+      expires: j['expires'] == null ? null : DateTime.tryParse(j['expires']),
+      barcode: j['barcode']?.toString(),
+      brand: j['brand']?.toString(),
+      imageUrl: j['imageUrl']?.toString(),
+      productUrl: j['productUrl']?.toString(),
+      source: j['source']?.toString(),
+    );
+    // Old local records have no purchase date; don't fabricate one during migration.
+    product.purchasedAt = j['purchasedAt'] == null
+        ? null : DateTime.tryParse(j['purchasedAt'].toString());
+    return product;
+  }
 }
 
 class Store {
@@ -41,7 +63,7 @@ class Store {
   // ── пользовательские настройки ──
   static String get city => _p.getString('city') ?? '';
   static set city(String v) => _p.setString('city', v);
-  static String get shop => _p.getString('shop') ?? 'Пятёрочка и Магнит';
+  static String get shop => _p.getString('shop') ?? 'Все магазины';
   static set shop(String v) => _p.setString('shop', v);
   static bool get notify => _p.getBool('notify') ?? true;
   static set notify(bool v) => _p.setBool('notify', v);
@@ -107,17 +129,23 @@ class Store {
   /// Добавляет позиции, пропуская уже существующие по названию. Возвращает, сколько добавлено.
   static int addShopping(List<Map<String, dynamic>> add) {
     final cur = shopping;
-    final names = cur.map((e) => e['item'].toString().toLowerCase()).toSet();
+    String key(Map<String, dynamic> e) {
+      final barcode = (e['barcode'] ?? '').toString().trim();
+      if (barcode.isNotEmpty) return 'barcode:$barcode';
+      return '${(e['item'] ?? '').toString().trim().toLowerCase()}|${(e['brand'] ?? '').toString().trim().toLowerCase()}';
+    }
+    final names = cur.map(key).toSet();
     var n = 0;
     for (final a in add) {
       final name = a['item'].toString().trim();
-      if (name.isEmpty || names.contains(name.toLowerCase())) continue;
-      names.add(name.toLowerCase());
+      if (name.isEmpty || names.contains(key(a))) continue;
+      names.add(key(a));
       cur.add({
+        ...a,
         'item': name,
         'qty': a['qty'] ?? '',
         'price': a['price'],
-        'done': false,
+        'done': a['done'] == true,
       });
       n++;
     }
@@ -137,6 +165,31 @@ class Store {
       cur.insert(0, recipe);
     }
     _saveList('favorites', cur);
+  }
+
+  // ── локальный кеш каталогов и цен ──
+  static Map<String, dynamic>? cachedMap(String key) {
+    final raw = _p.getString('cache:$key');
+    if (raw == null) return null;
+    try { return Map<String, dynamic>.from(jsonDecode(raw)); } catch (_) { return null; }
+  }
+  static void saveCachedMap(String key, Map<String, dynamic> value) =>
+      _p.setString('cache:$key', jsonEncode(value));
+  static List<Map<String, dynamic>> cachedList(String key) {
+    final raw = _p.getString('cache:$key');
+    if (raw == null) return [];
+    try { return (jsonDecode(raw) as List).map((e) => Map<String, dynamic>.from(e)).toList(); }
+    catch (_) { return []; }
+  }
+  static void saveCachedList(String key, List<Map<String, dynamic>> value) =>
+      _p.setString('cache:$key', jsonEncode(value));
+
+  // ── история сканирований ──
+  static List<Map<String, dynamic>> get scanHistory => _list('scanHistory');
+  static void addScanHistory(Map<String, dynamic> item) {
+    final h = scanHistory;
+    h.insert(0, {...item, 'scannedAt': DateTime.now().toIso8601String()});
+    _saveList('scanHistory', h.take(100).toList());
   }
 
   // ── последний рацион ──

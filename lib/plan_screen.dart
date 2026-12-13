@@ -57,7 +57,7 @@ class _PlanScreenState extends State<PlanScreen> {
     final list = <Map<String, dynamic>>[];
     for (final s in (plan?['shopping'] as List? ?? [])) {
       if (s is Map) {
-        list.add({'item': s['item'], 'qty': s['qty'], 'price': toNum(s['price'])});
+        list.add({'item': s['item'], 'qty': s['qty'], 'price': null, 'price_status': 'unavailable'});
       }
     }
     final n = Store.addShopping(list);
@@ -68,14 +68,15 @@ class _PlanScreenState extends State<PlanScreen> {
     final s = Theme.of(context).colorScheme;
     return AppCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        SizedBox(
-          width: double.infinity,
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
           child: SegmentedButton<int>(
             showSelectedIcon: false,
             segments: const [
               ButtonSegment(value: 1, label: Text('День')),
               ButtonSegment(value: 3, label: Text('3 дня')),
               ButtonSegment(value: 7, label: Text('Неделя')),
+              ButtonSegment(value: 30, label: Text('30 дней')),
             ],
             selected: {days},
             onSelectionChanged: (v) => setState(() => days = v.first),
@@ -126,37 +127,18 @@ class _PlanScreenState extends State<PlanScreen> {
 
   Widget _summary(Map<String, dynamic> p) {
     final s = Theme.of(context).colorScheme;
-    final total = toNum(p['total']);
     final b = p['budget'] == null ? null : toNum(p['budget']);
-    final over = b != null && total > b;
-    final fg = over ? kDanger : s.onPrimaryContainer;
     return AppCard(
-      color: over ? kDanger.withAlpha(28) : s.primaryContainer,
+      color: s.primaryContainer,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(
-          b == null ? '💰 Покупки ≈ ${total.round()} ₽' : '💰 ≈ ${total.round()} ₽ из ${b.round()} ₽',
-          style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: fg),
-        ),
-        const SizedBox(height: 2),
-        Text('≈ ${(total / shownDays / shownPeople).round()} ₽ на человека в день',
-            style: TextStyle(color: fg)),
-        if (b != null && b > 0) ...[
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(6),
-            child: LinearProgressIndicator(
-              value: (total / b).clamp(0.0, 1.0).toDouble(),
-              minHeight: 8,
-              color: over ? kDanger : s.primary,
-              backgroundColor: s.surface.withAlpha(150),
-            ),
-          ),
-        ],
-        if (over) ...[
-          const SizedBox(height: 8),
-          Text('Чуть выше бюджета — попробуй «Составить заново» или увеличь бюджет.',
-              style: TextStyle(color: fg)),
-        ],
+        Text('🛒 Список покупок составлен',
+          style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800,
+            color: s.onPrimaryContainer)),
+        const SizedBox(height: 5),
+        Text(b == null
+          ? 'Стоимость пока не рассчитана: нет подтверждённых цен для выбранного города.'
+          : 'Целевой бюджет: ${b.round()} ₽. Итог пока неизвестен — цены не подтверждены источниками.',
+          style: TextStyle(color: s.onPrimaryContainer)),
       ]),
     );
   }
@@ -218,12 +200,14 @@ class _PlanScreenState extends State<PlanScreen> {
                 ]),
               ),
               const SizedBox(width: 8),
-              Text('${toNum(it['price']).round()} ₽',
+              Text(it['price'] is num
+                  ? '${toNum(it['price']).round()} ₽'
+                  : 'Цена не найдена',
                   style: const TextStyle(fontWeight: FontWeight.w700)),
             ]),
           ),
         const SizedBox(height: 8),
-        Text('Цены ориентировочные: ИИ оценивает их по городу и магазину, реальные могут отличаться.',
+        Text('Цены не подставляются моделью. Стоимость появится только после получения подтверждённого наблюдения для выбранного города.',
             style: TextStyle(fontSize: 12, color: s.onSurfaceVariant)),
         const SizedBox(height: 10),
         SizedBox(

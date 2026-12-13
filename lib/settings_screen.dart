@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'ai.dart';
 import 'store.dart';
 import 'theme.dart';
@@ -75,7 +76,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           Text('Магазины', style: TextStyle(color: s.onSurfaceVariant)),
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            for (final name in const ['Пятёрочка и Магнит', 'Пятёрочка', 'Магнит'])
+            for (final name in const ['Все магазины', 'Пятёрочка и Магнит', 'Пятёрочка', 'Перекрёсток', 'Магнит'])
               ChoiceChip(
                 label: Text(name),
                 selected: shop == name,
@@ -85,6 +86,37 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 },
               ),
           ]),
+        ]),
+        _section('📊 Источники цен', [
+          const Text('Open Prices показывает пользовательские наблюдения с датой и местом, а не гарантированное наличие. Shopoclick предоставляет отдельную JSON/GZIP-выгрузку на город; данные обновляются примерно два раза в неделю.'),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: s.surfaceContainerHighest.withValues(alpha: .55),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Shopoclick: ожидает подключения', style: TextStyle(fontWeight: FontWeight.w800)),
+                SizedBox(height: 5),
+                Text('Интеграция и серверный импортёр включены в проект. Персональная ссылка на выгрузку ещё не выдана, поэтому реальные цены Shopoclick пока не загружаются. Мы не подставляем демонстрационные цены.'),
+                SizedBox(height: 7),
+                Text('В опубликованном списке есть Москва и Санкт-Петербург; Оренбурга нет. Сети и наличие цен зависят от конкретного города и выгрузки.'),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          const Text('Для бесплатного личного проекта условия Shopoclick требуют активную ссылку-атрибуцию «Цены: Шопоклик» на экранах с ценами и запрещают перепродажу/передачу выгрузки третьим лицам.'),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => launchUrl(Uri.parse('https://shopoclick.ru/dannye'),
+              mode: LaunchMode.externalApplication),
+            icon: const Icon(Icons.open_in_new),
+            label: const Text('Запросить выгрузку Shopoclick'),
+          ),
         ]),
         _section('🥦 Питание', [
           TextField(

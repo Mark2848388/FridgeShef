@@ -1,0 +1,4 @@
+project_id = "fridgechef"
+
+[functions.import-shopoclick]
+verify_jwt = false
