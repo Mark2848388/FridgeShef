@@ -77,11 +77,12 @@ Future<void> cooked(BuildContext context, Map<String, dynamic> r) async {
   }
 }
 
-/// Фото блюда (из Википедии) + кнопки «Видео» и «Ещё фото».
+/// Фотография блюда из каталога рецептов с резервным источником + ссылки на поиск.
 class DishMedia extends StatefulWidget {
   final String dish;
   final String? dishEn;
-  const DishMedia({super.key, required this.dish, this.dishEn});
+  final bool showLinks;
+  const DishMedia({super.key, required this.dish, this.dishEn, this.showLinks = true});
 
   @override
   State<DishMedia> createState() => _DishMediaState();
@@ -133,7 +134,7 @@ class _DishMediaState extends State<DishMedia> {
             return _frame(c, const CircularProgressIndicator(strokeWidth: 2));
           }
           final ph = snap.data;
-          if (ph == null) return const SizedBox.shrink();
+          if (ph == null) return _frame(c, Column(mainAxisSize: MainAxisSize.min, children: [const Icon(Icons.restaurant_outlined, size: 34), const SizedBox(height: 5), Text('Подходящее фото не найдено', style: TextStyle(color: Theme.of(c).colorScheme.onSurfaceVariant, fontSize: 12))]));
           return ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: AspectRatio(
@@ -170,10 +171,10 @@ class _DishMediaState extends State<DishMedia> {
                       ),
                     ),
                     child: Text(
-                      'Фото: Википедия — ${ph.title}',
-                      maxLines: 1,
+                      'Фото: ${ph.source} — ${ph.title}',
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.white, fontSize: 11),
+                      style: const TextStyle(color: Colors.white, fontSize: 10, height: 1.2),
                     ),
                   ),
                 ),
@@ -182,12 +183,14 @@ class _DishMediaState extends State<DishMedia> {
           );
         },
       ),
-      const SizedBox(height: 8),
-      Wrap(spacing: 8, runSpacing: 6, children: [
-        _link('▶ YouTube', Media.youtube(q)),
-        _link('▶ RuTube', Media.rutube(q)),
-        _link('🖼 Ещё фото', Media.images(q)),
-      ]),
+      if (widget.showLinks) ...[
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 6, children: [
+          _link('▶ YouTube', Media.youtube(q)),
+          _link('▶ RuTube', Media.rutube(q)),
+          _link('🖼 Ещё фото', Media.images(q)),
+        ]),
+      ],
     ]);
   }
 }
@@ -268,7 +271,12 @@ class _RecipeCardState extends State<RecipeCard> {
     return AppCard(
       margin: widget.margin,
       padding: EdgeInsets.zero,
-      child: ExpansionTile(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (widget.showMedia) Padding(
+          padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+          child: DishMedia(dish: title, showLinks: false),
+        ),
+        ExpansionTile(
         initiallyExpanded: widget.expanded,
         shape: const Border(),
         collapsedShape: const Border(),
@@ -286,10 +294,6 @@ class _RecipeCardState extends State<RecipeCard> {
           ]),
         ),
         children: <Widget>[
-          if (widget.showMedia) ...[
-            DishMedia(dish: title),
-            const SizedBox(height: 14),
-          ],
           if (r['protein'] != null) ...[
             Text('На одну порцию', style: muted.copyWith(fontSize: 12)),
             const SizedBox(height: 6),
@@ -385,6 +389,12 @@ class _RecipeCardState extends State<RecipeCard> {
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
+              if (_s(r['source_url']).startsWith('https://'))
+                TextButton.icon(
+                  onPressed: () => Media.open(Uri.parse(_s(r['source_url']))),
+                  icon: const Icon(Icons.open_in_new, size: 17),
+                  label: const Text('Источник'),
+                ),
               IconButton(
                 tooltip: 'В избранное',
                 icon: Icon(fav ? Icons.bookmark : Icons.bookmark_border),
@@ -413,7 +423,8 @@ class _RecipeCardState extends State<RecipeCard> {
             ],
           ),
         ],
-      ),
+        ),
+      ]),
     );
   }
 }

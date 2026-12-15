@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'ai.dart';
 import 'store.dart';
@@ -28,7 +27,6 @@ class _ChatScreenState extends State<ChatScreen> {
   List<Map<String, dynamic>> msgs = Store.chat;
   bool busy = false;
   int left = 0;
-  Timer? _timer;
 
   static const _ideas = [
     'Как приготовить борщ?',
@@ -41,7 +39,6 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     left = _remaining();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) => _tick());
     focus.addListener(() {
       if (focus.hasFocus) Future.delayed(const Duration(milliseconds: 350), _toBottom);
     });
@@ -50,7 +47,6 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
-    _timer?.cancel();
     input.dispose();
     focus.dispose();
     _sc.dispose();
@@ -89,7 +85,8 @@ class _ChatScreenState extends State<ChatScreen> {
     final h = <Map<String, String>>[];
     final tail = msgs.length > 6 ? msgs.sublist(msgs.length - 6) : msgs;
     for (final m in tail) {
-      var t = _s(m['text']);
+      // Support both current 'text' and older 'reply' keys.
+      var t = _s(m['text']).isNotEmpty ? _s(m['text']) : _s(m['reply']);
       if (m['role'] == 'user') {
         if (t.trim().isNotEmpty) h.add({'role': 'user', 'content': t});
       } else {
@@ -106,7 +103,7 @@ class _ChatScreenState extends State<ChatScreen> {
     if (q.isEmpty || busy) return;
     if (_remaining() > 0) {
       _tick();
-      return snack(context, 'Подожди ещё $left с — лимит 1 вопрос в минуту');
+      return snack(context, 'Не удалось отправить запрос, попробуй ещё раз.');
     }
     final history = _history();
     final userMsg = <String, dynamic>{
@@ -126,7 +123,15 @@ class _ChatScreenState extends State<ChatScreen> {
 
     try {
       final a = await Ai.chat(q, history);
-      msgs.add({'role': 'chef', 'ts': DateTime.now().millisecondsSinceEpoch, ...a});
+      // Ai.chat returns 'reply'; UI expects 'text' for both history and bubbles.
+      msgs.add({
+        'role': 'chef',
+        'ts': DateTime.now().millisecondsSinceEpoch,
+        'text': (a['reply'] ?? '').toString(),
+        'dish': a['dish'],
+        'dish_en': a['dish_en'],
+        'recipe': a['recipe'],
+      });
       Store.saveChat(msgs);
     } catch (e) {
       // ошибка (нет сети, сбой модели) — вопрос возвращаем в поле, лимит не списываем
@@ -220,7 +225,8 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Widget _chefMsg(Map<String, dynamic> m) {
-    final text = _clean(_s(m['text']));
+    // Prefer 'text'; fall back to legacy 'reply' from older saves.
+    final text = _clean(_s(m['text']).isNotEmpty ? _s(m['text']) : _s(m['reply']));
     final dish = _s(m['dish']).trim();
     final rc = m['recipe'];
     final recipe = rc is Map ? Map<String, dynamic>.from(rc) : null;
@@ -385,7 +391,7 @@ class _ChatScreenState extends State<ChatScreen> {
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             const Text('Шеф-повар',
                 style: TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
-            Text('ИИ · 1 вопрос в минуту',
+            Text('ИИ-помощник · без ожидания',
                 style: TextStyle(fontSize: 12, color: s.onSurfaceVariant)),
           ]),
         ]),

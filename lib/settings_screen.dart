@@ -16,6 +16,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String shop = Store.shop;
   bool notify = Store.notify;
   bool testing = false;
+  ThemeMode selectedTheme = AppThemeController.mode.value;
 
   @override
   void dispose() {
@@ -65,6 +66,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
         surfaceTintColor: Colors.transparent,
       ),
       body: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+        _section('🎨 Внешний вид', [
+          const Text('Выбери оформление приложения.'),
+          const SizedBox(height: 10),
+          SegmentedButton<ThemeMode>(
+            segments: const [
+              ButtonSegment(value: ThemeMode.light, icon: Icon(Icons.light_mode_outlined), label: Text('Светлая')),
+              ButtonSegment(value: ThemeMode.dark, icon: Icon(Icons.dark_mode_outlined), label: Text('Тёмная')),
+              ButtonSegment(value: ThemeMode.system, icon: Icon(Icons.settings_suggest_outlined), label: Text('Авто')),
+            ],
+            selected: {selectedTheme},
+            onSelectionChanged: (v) {
+              final next = v.first;
+              setState(() => selectedTheme = next);
+              AppThemeController.set(next);
+              Store.themeMode = AppThemeController.storedValue;
+            },
+          ),
+        ]),
         _section('🛒 Цены и магазины', [
           TextField(
             controller: city,
@@ -100,11 +119,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: const Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Shopoclick: ожидает подключения', style: TextStyle(fontWeight: FontWeight.w800)),
+                Text('Shopoclick: тестовые выгрузки подключены', style: TextStyle(fontWeight: FontWeight.w800)),
                 SizedBox(height: 5),
-                Text('Интеграция и серверный импортёр включены в проект. Персональная ссылка на выгрузку ещё не выдана, поэтому реальные цены Shopoclick пока не загружаются. Мы не подставляем демонстрационные цены.'),
+                Text('В приложении включены реальные тестовые каталоги: Москва — 60 043 товара, Санкт-Петербург — 46 861 товар. Дата выгрузки: 15.12.2026. Каталог можно искать в разделе «Покупки» по кнопке магазина; он работает и без Supabase.'),
                 SizedBox(height: 7),
-                Text('В опубликованном списке есть Москва и Санкт-Петербург; Оренбурга нет. Сети и наличие цен зависят от конкретного города и выгрузки.'),
+                Text('В этих файлах есть минимальная, медианная и максимальная цена по городу, но нет цен по отдельным сетям, магазинов и штрихкодов. Для цен конкретно в Пятёрочке, Магните и Перекрёстке нужен отдельный партнёрский файл. Оренбург пока не подключён.'),
               ],
             ),
           ),

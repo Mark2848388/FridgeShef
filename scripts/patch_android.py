@@ -7,7 +7,10 @@ perms = (
     '<uses-permission android:name="android.permission.INTERNET"/>\n'
     '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n'
     '    <uses-permission android:name="android.permission.CAMERA"/>\n'
+    '    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n'
+    '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>\n'
     '    <uses-feature android:name="android.hardware.camera" android:required="false"/>\n'
+    '    <uses-feature android:name="android.hardware.microphone" android:required="false"/>\n'
     '    <application'
 )
 s = s.replace('<application', perms, 1)

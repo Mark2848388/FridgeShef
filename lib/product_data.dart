@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
 import 'store.dart';
+import 'supabase_service.dart';
 
 class ProductPrice {
   final String product;
@@ -18,12 +20,68 @@ class ProductPrice {
     required this.source, this.url, this.unitPrice, this.unit});
   bool get isFresh => observedAt != null &&
       DateTime.now().difference(observedAt!).inDays <= 14;
+  bool get isOlderThan72Hours => observedAt != null &&
+      DateTime.now().difference(observedAt!) > const Duration(hours: 72);
 }
 
 class ProductData {
   static const _offAgent = 'FridgeChef/3.0 (barcode product lookup)';
   static final Map<String, Map<String, dynamic>> _productCache = {};
   static final Map<String, List<ProductPrice>> _priceCache = {};
+  static final Map<String, List<Map<String, dynamic>>> _shopoclickCatalogs = {};
+
+  /// Local offline search in the two real Shopoclick city feeds supplied by the user.
+  /// These feeds contain city-level min/median/max prices, not individual store offers.
+  static Future<List<Map<String, dynamic>>> searchShopoclickCatalog(
+      String city, String query, {int limit = 30}) async {
+    final normalized = city.trim().toLowerCase();
+    final asset = normalized.contains('москва') ? 'assets/data/moscow-start.json.gz'
+        : (normalized.contains('санкт-петербург') || normalized == 'спб' || normalized.contains('петербург'))
+            ? 'assets/data/spb-start.json.gz' : null;
+    if (asset == null) return [];
+    List<Map<String, dynamic>>? rows = _shopoclickCatalogs[asset];
+    if (rows == null) {
+      try {
+        final bytes = (await rootBundle.load(asset)).buffer.asUint8List();
+        final decoded = utf8.decode(gzip.decode(bytes));
+        final root = jsonDecode(decoded) as Map<String, dynamic>;
+        final products = (root['products'] as List? ?? []).whereType<Map>().toList();
+        final prices = (root['prices'] as List? ?? []).whereType<Map>().toList();
+        final priceById = <String, Map<String, dynamic>>{
+          for (final p in prices) '${p['product_id']}': Map<String, dynamic>.from(p)
+        };
+        rows = products.map((p) {
+          final product = Map<String, dynamic>.from(p);
+          final price = priceById['${p['id']}'];
+          if (price != null) product.addAll({
+            'price_min': price['price_min'], 'price_median': price['price_median'],
+            'price_max': price['price_max'], 'price_date': price['date'],
+          });
+          return product;
+        }).toList(growable: false);
+        _shopoclickCatalogs[asset] = rows;
+      } catch (_) {
+        return [];
+      }
+    }
+    final catalogRows = rows ?? <Map<String, dynamic>>[];
+    final q = query.trim().toLowerCase().replaceAll(RegExp(r'[^а-яёa-z0-9 ]', caseSensitive: false), ' ');
+    if (q.isEmpty) return [];
+    final terms = q.split(RegExp(r'\s+')).where((e) => e.length > 1).toList();
+    final scored = <({int score, Map<String, dynamic> item})>[];
+    for (final item in catalogRows) {
+      final name = '${item['name'] ?? ''}'.toLowerCase();
+      final brand = '${item['brand'] ?? ''}'.toLowerCase();
+      final text = '$name $brand';
+      if (!terms.every(text.contains)) continue;
+      final score = (name == q ? 1000 : 0) + (name.startsWith(q) ? 300 : 0)
+          + terms.fold<int>(0, (v, t) => v + (name.contains(t) ? 20 : 0))
+          + (brand.contains(q) ? 10 : 0);
+      scored.add((score: score, item: item));
+    }
+    scored.sort((a, b) => b.score.compareTo(a.score));
+    return scored.take(limit).map((e) => e.item).toList();
+  }
 
   static List<String> _barcodeCandidates(String raw) {
     final code = raw.replaceAll(RegExp(r'[^0-9]'), '');
@@ -166,6 +224,10 @@ class ProductData {
       'quantity': productInfo['qty'] ?? '',
     });
     if (info != null) {
+      // First use the supplied offline Shopoclick city feed. It has city-level
+      // price ranges, so these rows are explicitly labelled as estimates, not stores.
+      final localPrices = await _shopoclickLocalPrices(info, city);
+      if (localPrices.isNotEmpty) return localPrices;
       final shopKey = 'shopoclick-$code-$normalizedCity-${Store.shop}';
       try {
         final shopPrices = await shopoclickPrices(info, city);
@@ -242,6 +304,47 @@ class ProductData {
     return result;
   }
 
+  static Future<List<ProductPrice>> _shopoclickLocalPrices(
+      Map<String, dynamic> info, String city) async {
+    final name = (info['product_name'] ?? info['name'] ?? '').toString().trim();
+    if (name.isEmpty) return [];
+    final candidates = await searchShopoclickCatalog(city, name, limit: 12);
+    String norm(String v) => v.toLowerCase().replaceAll(RegExp(r'[^а-яёa-z0-9]', caseSensitive: false), '');
+    final wantedName = norm(name);
+    final wantedBrand = norm((info['brands'] ?? info['brand'] ?? '').toString().split(',').first);
+    final wantedPack = _quantityParts((info['quantity'] ?? info['qty'] ?? '').toString());
+    Map<String, dynamic>? match;
+    for (final p in candidates) {
+      final candidateName = norm('${p['name'] ?? ''}');
+      if (candidateName != wantedName &&
+          !(candidateName.length > 8 && wantedName.length > 8 &&
+            (candidateName.contains(wantedName) || wantedName.contains(candidateName)))) continue;
+      final candidateBrand = norm('${p['brand'] ?? ''}');
+      if (wantedBrand.isNotEmpty && candidateBrand.isNotEmpty && candidateBrand != wantedBrand) continue;
+      final pack = _quantityParts('${p['pack_value'] ?? ''} ${p['pack_unit'] ?? ''}');
+      if (wantedPack != null && (pack == null || pack['dimension'] != wantedPack['dimension'] ||
+          (pack['amount']! - wantedPack['amount']!).abs() > 1)) continue;
+      match = p;
+      break;
+    }
+    if (match == null) return [];
+    final date = DateTime.tryParse('${match['price_date'] ?? ''}');
+    final min = double.tryParse('${match['price_min'] ?? ''}');
+    final median = double.tryParse('${match['price_median'] ?? ''}');
+    final max = double.tryParse('${match['price_max'] ?? ''}');
+    final result = <ProductPrice>[];
+    void add(double? value, String label) {
+      if (value == null || value <= 0) return;
+      result.add(ProductPrice(product: name, store: label, city: city, price: value,
+        currency: 'RUB', observedAt: date, source: 'Shopoclick · городская оценка',
+        url: match?['url']?.toString()));
+    }
+    add(min, 'Минимум по городу');
+    add(median, 'Медиана по городу');
+    add(max, 'Максимум по городу');
+    return result;
+  }
+
   static Map<String, dynamic> _priceToJson(ProductPrice p) => {
     'product': p.product, 'store': p.store, 'city': p.city, 'price': p.price,
     'currency': p.currency, 'observedAt': p.observedAt?.toIso8601String(),
@@ -257,8 +360,11 @@ class ProductData {
     unitPrice: double.tryParse('${p['unitPrice'] ?? ''}'), unit: p['unit']?.toString(),
   );
 
-  static const _supabaseUrl = String.fromEnvironment('SUPABASE_URL');
-  static const _supabaseKey = String.fromEnvironment('SUPABASE_PUBLISHABLE_KEY');
+  // Reuse the same public Supabase configuration as authentication/sync.
+  // Previously these compile-time values defaulted to empty strings in APKs,
+  // silently disabling the Shopoclick barcode catalogue and price lookup.
+  static const _supabaseUrl = SupabaseService.projectUrl;
+  static const _supabaseKey = SupabaseService.publishableKey;
 
   /// Reads only public catalog observations imported by the server-side Shopoclick
   /// function. The mobile app contains a publishable key, never a service-role key.

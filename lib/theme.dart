@@ -1,22 +1,41 @@
 import 'package:flutter/material.dart';
 
-const kSeed = Color(0xFF68765D);
+const kSeed = Color(0xFFDE7B32);
+
+class AppThemeController {
+  static final ValueNotifier<ThemeMode> mode = ValueNotifier<ThemeMode>(ThemeMode.system);
+  static void load(String value) {
+    mode.value = value == 'light' ? ThemeMode.light : value == 'dark' ? ThemeMode.dark : ThemeMode.system;
+  }
+  static void set(ThemeMode value) => mode.value = value;
+  static String get storedValue => mode.value == ThemeMode.light ? 'light' : mode.value == ThemeMode.dark ? 'dark' : 'system';
+}
 const kWarn = Color(0xFFF59E0B);
 const kDanger = Color(0xFFE5484D);
 
 bool isDark(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
 
 /// Цвет «поверхности» карточек: белый на светлой теме, тёмно-зелёный на тёмной.
-Color cardColor(BuildContext c) => isDark(c) ? const Color(0xFF1B211D) : Colors.white;
+Color cardColor(BuildContext c) => isDark(c) ? const Color(0xFF1B231E) : Colors.white;
 
 ThemeData buildTheme(Brightness b) {
   final dark = b == Brightness.dark;
   final scheme = ColorScheme.fromSeed(seedColor: kSeed, brightness: b).copyWith(
-    surface: dark ? const Color(0xFF151815) : const Color(0xFFF5F5F1),
+    primary: kSeed,
+    secondary: const Color(0xFFAD5C24),
+    surface: dark ? const Color(0xFF111512) : const Color(0xFFF6F7F4),
   );
   return ThemeData(
     useMaterial3: true,
+    fontFamily: 'sans-serif',
+    visualDensity: VisualDensity.standard,
     colorScheme: scheme,
+    textTheme: ThemeData(brightness: b).textTheme.copyWith(
+      headlineLarge: ThemeData(brightness: b).textTheme.headlineLarge?.copyWith(fontFamily: 'sans-serif', fontWeight: FontWeight.w800, letterSpacing: -0.8),
+      headlineMedium: ThemeData(brightness: b).textTheme.headlineMedium?.copyWith(fontFamily: 'sans-serif', fontWeight: FontWeight.w800, letterSpacing: -0.5),
+      titleLarge: ThemeData(brightness: b).textTheme.titleLarge?.copyWith(fontFamily: 'sans-serif', fontWeight: FontWeight.w700),
+      titleMedium: ThemeData(brightness: b).textTheme.titleMedium?.copyWith(fontFamily: 'sans-serif', fontWeight: FontWeight.w700),
+    ),
     scaffoldBackgroundColor: scheme.surface,
     appBarTheme: AppBarTheme(
       backgroundColor: scheme.surface,
@@ -24,12 +43,12 @@ ThemeData buildTheme(Brightness b) {
       elevation: 0,
       scrolledUnderElevation: 0,
       centerTitle: false,
-      titleTextStyle: TextStyle(color: scheme.onSurface, fontSize: 21, fontWeight: FontWeight.w800),
+      titleTextStyle: TextStyle(color: scheme.onSurface, fontSize: 22, fontWeight: FontWeight.w800, fontFamily: 'sans-serif'),
       iconTheme: IconThemeData(color: scheme.onSurface),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: dark ? const Color(0xFF20251F) : const Color(0xFFFFFFFF),
+      fillColor: dark ? const Color(0xFF202020) : const Color(0xFFFFFFFF),
       contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 13),
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: BorderSide(color: scheme.outlineVariant)),
       enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: BorderSide(color: scheme.outlineVariant.withAlpha(130))),
@@ -41,9 +60,9 @@ ThemeData buildTheme(Brightness b) {
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      height: 66,
+      height: 72,
       elevation: 0,
-      backgroundColor: dark ? const Color(0xFF1D211D) : const Color(0xFFFEFEFC),
+      backgroundColor: dark ? const Color(0xFF171D19) : const Color(0xFFFFFFFF),
       surfaceTintColor: Colors.transparent,
       indicatorColor: scheme.primaryContainer,
       labelTextStyle: const WidgetStatePropertyAll(
@@ -97,8 +116,8 @@ class AppCard extends StatelessWidget {
         color: color ?? cardColor(context),
         clipBehavior: Clip.antiAlias,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: s.outlineVariant.withAlpha(110)),
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: s.outlineVariant.withAlpha(75)),
         ),
         child: InkWell(
           onTap: onTap,
@@ -194,7 +213,7 @@ class EmptyState extends StatelessWidget {
 /// Заголовок экрана: большой, сворачивается при прокрутке.
 SliverAppBar bigBar(BuildContext context, String title, {List<Widget> actions = const []}) {
   return SliverAppBar.large(
-    title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800)),
+    title: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontFamily: 'sans-serif')), 
     centerTitle: false,
     actions: actions,
     backgroundColor: Theme.of(context).colorScheme.surface,

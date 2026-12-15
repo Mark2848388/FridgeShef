@@ -16,6 +16,9 @@ class FridgeScreen extends StatefulWidget {
 class _FridgeScreenState extends State<FridgeScreen> {
   List<Product> items = Store.loadProducts();
   bool busy = false;
+  String query = '';
+  String filter = 'all';
+  final search = TextEditingController();
 
   @override
   void initState() {
@@ -26,6 +29,7 @@ class _FridgeScreenState extends State<FridgeScreen> {
   @override
   void dispose() {
     NavBus.tab.removeListener(_reload);
+    search.dispose();
     super.dispose();
   }
 
@@ -255,6 +259,44 @@ class _FridgeScreenState extends State<FridgeScreen> {
     return 'продуктов';
   }
 
+  List<Product> get _visibleItems {
+    final q = query.toLowerCase();
+    return items.where((p) {
+      final matchesText = q.isEmpty || '${p.name} ${p.brand ?? ''} ${p.qty}'.toLowerCase().contains(q);
+      final matchesFilter = filter == 'all' ||
+          (filter == 'urgent' && (p.daysLeft ?? 99) <= 2) ||
+          (filter == 'no_date' && p.expires == null);
+      return matchesText && matchesFilter;
+    }).toList();
+  }
+
+  Widget _toolbar() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        TextField(
+          controller: search,
+          onChanged: (v) => setState(() => query = v.trim()),
+          decoration: InputDecoration(
+            hintText: 'Найти продукт или бренд',
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: query.isEmpty ? null : IconButton(
+              icon: const Icon(Icons.close), onPressed: () { search.clear(); setState(() => query = ''); }),
+            filled: true, fillColor: cardColor(context),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: BorderSide.none),
+          ),
+        ),
+        const SizedBox(height: 9),
+        SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
+          for (final item in const [('all', 'Все продукты'), ('urgent', 'Скоро испортятся'), ('no_date', 'Без срока')])
+            Padding(padding: const EdgeInsets.only(right: 7), child: ChoiceChip(
+              label: Text(item.$2), selected: filter == item.$1,
+              onSelected: (_) => setState(() => filter = item.$1))),
+        ])),
+      ]),
+    );
+  }
+
   Widget _tile(Product p) {
     final d = p.daysLeft;
     final c = _color(d);
@@ -306,6 +348,7 @@ class _FridgeScreenState extends State<FridgeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final visible = _visibleItems;
     return Scaffold(
       body: CustomScrollView(slivers: [
         bigBar(context, 'Мой холодильник', actions: [
@@ -348,10 +391,13 @@ class _FridgeScreenState extends State<FridgeScreen> {
           )
         else ...[
           SliverToBoxAdapter(child: _summary()),
-          SliverList(
+          SliverToBoxAdapter(child: _toolbar()),
+          if (visible.isEmpty)
+            const SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(28), child: Center(child: Text('Ничего не найдено. Измени поиск или фильтр.'))))
+          else SliverList(
             delegate: SliverChildBuilderDelegate(
-              (c, i) => _tile(items[i]),
-              childCount: items.length,
+              (c, i) => _tile(visible[i]),
+              childCount: visible.length,
             ),
           ),
           const SliverToBoxAdapter(child: SizedBox(height: 96)),

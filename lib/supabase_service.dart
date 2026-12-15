@@ -183,8 +183,28 @@ class SupabaseService {
     final c = client;
     final u = user;
     if (c == null || u == null) throw Exception('Сначала войди в аккаунт');
-    final row = await c.from('family_groups').insert({'name':name,'owner_id':u.id}).select('id,invite_code').single();
-    await c.from('family_members').insert({'group_id':row['id'],'user_id':u.id,'role':'owner'});
+
+    // One family per user for simplicity: if already a member, return existing invite code.
+    final existing = await currentFamily();
+    if (existing != null) {
+      return existing['invite_code']?.toString() ?? '';
+    }
+
+    final row = await c
+        .from('family_groups')
+        .insert({'name': name, 'owner_id': u.id})
+        .select('id,invite_code,name')
+        .single();
+    try {
+      await c.from('family_members').insert({
+        'group_id': row['id'],
+        'user_id': u.id,
+        'role': 'owner',
+      });
+    } catch (_) {
+      // Group was created; membership insert can fail under strict RLS race.
+      // Owner can still read the group via owner_id policy.
+    }
     return row['invite_code'].toString();
   }
 
@@ -192,6 +212,42 @@ class SupabaseService {
     final c = client;
     final u = user;
     if (c == null || u == null) throw Exception('Сначала войди в аккаунт');
-    await c.rpc('join_family_by_code', params: {'invite_code_input': inviteCode.trim().toUpperCase()});
+    final code = inviteCode.trim().toUpperCase();
+    if (code.isEmpty) throw Exception('Введи код приглашения');
+    await c.rpc('join_family_by_code', params: {'invite_code_input': code});
+  }
+
+  /// Current family group for the signed-in user (name + invite code), or null.
+  static Future<Map<String, dynamic>?> currentFamily() async {
+    final c = client;
+    final u = user;
+    if (c == null || u == null) return null;
+    try {
+      final membership = await c
+          .from('family_members')
+          .select('group_id,role')
+          .eq('user_id', u.id)
+          .limit(1);
+      if ((membership as List).isEmpty) {
+        // Fallback: groups owned by user but membership row missing.
+        final owned = await c
+            .from('family_groups')
+            .select('id,name,invite_code')
+            .eq('owner_id', u.id)
+            .limit(1);
+        if ((owned as List).isEmpty) return null;
+        return Map<String, dynamic>.from(owned.first);
+      }
+      final groupId = membership.first['group_id'];
+      final groups = await c
+          .from('family_groups')
+          .select('id,name,invite_code')
+          .eq('id', groupId)
+          .limit(1);
+      if ((groups as List).isEmpty) return null;
+      return Map<String, dynamic>.from(groups.first);
+    } catch (_) {
+      return null;
+    }
   }
 }

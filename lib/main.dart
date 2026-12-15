@@ -14,6 +14,7 @@ import 'supabase_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Store.init();
+  AppThemeController.load(Store.themeMode);
   await SupabaseService.init();
   Notify.init(); // не ждём: не блокируем запуск
   runApp(const FridgeChefApp());
@@ -24,14 +25,16 @@ class FridgeChefApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: AppThemeController.mode,
+      builder: (context, mode, _) => MaterialApp(
       title: 'FridgeChef',
       debugShowCheckedModeBanner: false,
       theme: buildTheme(Brightness.light),
       darkTheme: buildTheme(Brightness.dark),
-      themeMode: ThemeMode.system,
+      themeMode: mode,
       home: const Home(),
-    );
+    ));
   }
 }
 
@@ -79,6 +82,7 @@ class _HomeState extends State<Home> {
       bottomNavigationBar: keyboard
           ? null
           : NavigationBar(
+              labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
               selectedIndex: NavBus.tab.value,
               onDestinationSelected: (v) => NavBus.tab.value = v,
               destinations: const [

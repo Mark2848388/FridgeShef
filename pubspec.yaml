@@ -1,7 +1,7 @@
 name: fridgechef
 description: FridgeChef — что приготовить из того, что есть в холодильнике.
 publish_to: "none"
-version: 4.0.0+8
+version: 5.0.0+12
 
 environment:
   sdk: ">=3.7.0 <4.0.0"
@@ -31,3 +31,6 @@ flutter_launcher_icons:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/data/moscow-start.json.gz
+    - assets/data/spb-start.json.gz

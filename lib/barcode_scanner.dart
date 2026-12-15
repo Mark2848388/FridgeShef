@@ -15,7 +15,7 @@ class _BarcodeScannerPageState extends State<BarcodeScannerPage> {
   final MobileScannerController controller = MobileScannerController(
     detectionSpeed: DetectionSpeed.noDuplicates,
     formats: const [BarcodeFormat.ean13, BarcodeFormat.ean8,
-      BarcodeFormat.upcA, BarcodeFormat.upcE, BarcodeFormat.code128, BarcodeFormat.itf],
+      BarcodeFormat.upcA, BarcodeFormat.upcE, BarcodeFormat.code128, BarcodeFormat.itf, BarcodeFormat.qrCode],
   );
   bool handling = false;
   String? error;
@@ -26,12 +26,19 @@ class _BarcodeScannerPageState extends State<BarcodeScannerPage> {
     super.dispose();
   }
 
+  String _extractProductCode(String raw) {
+    if (RegExp(r'^\d{8,14}$').hasMatch(raw)) return raw;
+    // QR labels may wrap a GTIN in a URL or key/value payload. Do not extract
+    // arbitrary digits from unrelated QR content.
+    final match = RegExp(r'(?:gtin|barcode|ean|product_code)[=: /]+(\d{8,14})', caseSensitive: false).firstMatch(raw);
+    return match?.group(1) ?? '';
+  }
+
   Future<void> _detected(BarcodeCapture capture) async {
-    if (handling) return;
+    if (!mounted || handling) return;
     final code = capture.barcodes
-        .map((b) => b.rawValue?.trim() ?? '')
-        .firstWhere((v) => RegExp(r'^\d{8,14}$').hasMatch(v),
-            orElse: () => '');
+        .map((b) => _extractProductCode(b.rawValue?.trim() ?? ''))
+        .firstWhere((v) => v.isNotEmpty, orElse: () => '');
     if (code.isEmpty) return;
     setState(() { handling = true; error = null; });
     await controller.stop();
@@ -102,7 +109,7 @@ class _BarcodeScannerPageState extends State<BarcodeScannerPage> {
                 for (final price in prices.take(8))
                   ListTile(
                     dense: true, contentPadding: EdgeInsets.zero,
-                    title: Text('${price.price.toStringAsFixed(2)} ${price.currency} · ${price.store}'),
+                    title: Text('${price.isOlderThan72Hours ? '~' : ''}${price.price.toStringAsFixed(2)} ${price.currency} · ${price.store}'),
                     subtitle: Text('${price.city} · ${price.observedAt?.toIso8601String().substring(0, 10) ?? 'дата неизвестна'} · ${price.source}${price.isFresh ? ' · актуальная' : ' · устаревшая'}'),
                     trailing: price.url == null ? null : const Icon(Icons.open_in_new, size: 18),
                     onTap: price.url == null ? null : () => Media.open(Uri.parse(price.url!)),
@@ -112,7 +119,7 @@ class _BarcodeScannerPageState extends State<BarcodeScannerPage> {
             if (product.productUrl != null && product.productUrl!.startsWith('https://'))
               TextButton(onPressed: () => Media.open(Uri.parse(product.productUrl!)),
                 child: Text('Открыть товар: ${product.source ?? 'магазин'}')),
-            if (prices.any((price) => price.source == 'Shopoclick'))
+            if (prices.any((price) => price.source.contains('Shopoclick')))
               TextButton(onPressed: () => Media.open(Uri.parse('https://shopoclick.ru')),
                 child: const Text('Цены: Shopoclick')),
             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Отмена')),
@@ -175,7 +182,7 @@ class _BarcodeScannerPageState extends State<BarcodeScannerPage> {
         child: Card(child: Padding(padding: const EdgeInsets.all(12),
           child: Text(error!, style: const TextStyle(color: Colors.red))))),
       const Positioned(left: 20, right: 20, bottom: 72,
-        child: Text('Наведите камеру на штрихкод продукта',
+        child: Text('Наведите камеру на штрихкод или QR с GTIN продукта',
           textAlign: TextAlign.center,
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700,
             shadows: [Shadow(blurRadius: 8, color: Colors.black)]))),

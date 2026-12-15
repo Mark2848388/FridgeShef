@@ -71,6 +71,8 @@ class Store {
   static set dislikes(String v) => _p.setString('dislikes', v);
   static int get people => _p.getInt('people') ?? 2;
   static set people(int v) => _p.setInt('people', v);
+  static String get themeMode => _p.getString('themeMode') ?? 'system';
+  static set themeMode(String v) => _p.setString('themeMode', v);
 
   // ── продукты ──
   static List<Product> loadProducts() {
@@ -100,7 +102,7 @@ class Store {
 
   // ── чат с шефом ──
   /// Один вопрос раз в столько секунд.
-  static const chatCooldown = 60;
+  static const chatCooldown = 0;
   static int get lastChatAt => _p.getInt('lastChatAt') ?? 0;
   static set lastChatAt(int v) => _p.setInt('lastChatAt', v);
 

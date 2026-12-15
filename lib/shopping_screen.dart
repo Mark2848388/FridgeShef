@@ -72,16 +72,16 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
       showDialog<void>(context: context, builder: (c) => AlertDialog(
         title: Text('Цены · ${item['item']}'),
         content: SizedBox(width: double.maxFinite, child: prices.isEmpty
-          ? const Text('В Open Prices нет наблюдений для этого штрихкода в указанном городе. Это не означает отсутствие товара в магазинах.')
+          ? const Text('В подключённых источниках нет подходящей записи для этого товара в выбранном городе. Это не означает отсутствие товара в магазинах.')
           : ListView(shrinkWrap: true, children: prices.map((p) => ListTile(
               contentPadding: EdgeInsets.zero,
-              title: Text('${p.price.toStringAsFixed(2)} ${p.currency} · ${p.store}'),
+              title: Text('${p.isOlderThan72Hours ? '~' : ''}${p.price.toStringAsFixed(2)} ${p.currency} · ${p.store}'),
               subtitle: Text('${p.city} · ${p.observedAt?.toIso8601String().substring(0, 10) ?? 'дата неизвестна'} · ${p.isFresh ? 'свежее наблюдение' : 'устаревшее наблюдение'} · ${p.source}${p.unitPrice == null ? '' : ' · ${p.unitPrice!.toStringAsFixed(2)} ₽/${p.unit ?? 'кг/л'}'}'),
               trailing: const Icon(Icons.open_in_new),
               onTap: p.url == null ? null : () => launchPriceSource(p.url!),
             )).toList())),
         actions: [
-          if (prices.any((p) => p.source == 'Shopoclick'))
+          if (prices.any((p) => p.source.contains('Shopoclick')))
             TextButton(onPressed: () => Media.open(Uri.parse('https://shopoclick.ru')),
               child: const Text('Цены: Shopoclick')),
           TextButton(onPressed: () => Navigator.pop(c), child: const Text('Закрыть')),
@@ -97,6 +97,87 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
   Future<void> launchPriceSource(String url) async {
     // Source links are displayed for attribution; the browser can open the API record.
     await Media.open(Uri.parse(url));
+  }
+
+
+  String? _unitPriceLabel(dynamic rawPrice, dynamic rawValue, dynamic rawUnit) {
+    final price = double.tryParse('$rawPrice');
+    final value = double.tryParse('$rawValue');
+    final unit = '$rawUnit'.toLowerCase();
+    if (price == null || value == null || price <= 0 || value <= 0) return null;
+    if (unit == 'g' || unit == 'гр' || unit == 'г' || unit == 'ml' || unit == 'мл') {
+      final rate = price * 1000 / value;
+      return '${rate.toStringAsFixed(2)} ₽/${unit == 'g' || unit == 'гр' || unit == 'г' ? 'кг' : 'л'}';
+    }
+    if (unit == 'kg' || unit == 'кг' || unit == 'l' || unit == 'л') {
+      return '${(price / value).toStringAsFixed(2)} ₽/${unit == 'kg' || unit == 'кг' ? 'кг' : 'л'}';
+    }
+    return null;
+  }
+
+  Future<void> _searchCatalog() async {
+    final city = Store.city.trim();
+    if (city.isEmpty) {
+      snack(context, 'Укажи город в настройках: пока доступны Москва и Санкт-Петербург.');
+      return;
+    }
+    final query = TextEditingController();
+    List<Map<String, dynamic>> results = [];
+    bool loading = false;
+    await showDialog<void>(context: context, builder: (dialogContext) => StatefulBuilder(
+      builder: (c, setDialog) => AlertDialog(
+        title: const Text('Каталог Shopoclick'),
+        content: SizedBox(width: double.maxFinite, child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: query, autofocus: true, textInputAction: TextInputAction.search,
+            decoration: const InputDecoration(hintText: 'Например, молоко Простоквашино', prefixIcon: Icon(Icons.search)),
+            onSubmitted: (_) async {
+              setDialog(() => loading = true);
+              final found = await ProductData.searchShopoclickCatalog(city, query.text);
+              if (c.mounted) setDialog(() { results = found; loading = false; });
+            }),
+          const SizedBox(height: 8),
+          Align(alignment: Alignment.centerRight, child: TextButton.icon(
+            onPressed: loading ? null : () async {
+              setDialog(() => loading = true);
+              final found = await ProductData.searchShopoclickCatalog(city, query.text);
+              if (c.mounted) setDialog(() { results = found; loading = false; });
+            }, icon: const Icon(Icons.search), label: const Text('Найти товары'))),
+          if (loading) const LinearProgressIndicator(),
+          Flexible(child: results.isEmpty
+            ? Padding(padding: const EdgeInsets.all(12), child: Text(loading ? 'Загружаю каталог…' : 'Введи название товара и нажми «Найти товары».', textAlign: TextAlign.center))
+            : ListView.separated(shrinkWrap: true, itemCount: results.length, separatorBuilder: (_, __) => const Divider(height: 1),
+                itemBuilder: (_, i) {
+                  final p = results[i];
+                  final min = double.tryParse('${p['price_min'] ?? ''}');
+                  final med = double.tryParse('${p['price_median'] ?? ''}');
+                  final max = double.tryParse('${p['price_max'] ?? ''}');
+                  final packValue = p['pack_value'];
+                  final packUnit = p['pack_unit'];
+                  final qty = '${p['pack_value'] ?? ''} ${p['pack_unit'] ?? ''}'.trim();
+                  final unitRate = _unitPriceLabel(med, packValue, packUnit);
+                  final priceDate = DateTime.tryParse('${p['price_date'] ?? ''}');
+                  final oldPrice = priceDate != null && DateTime.now().difference(priceDate) > const Duration(hours: 72);
+                  String fmt(double? v) => v == null ? '—' : '${oldPrice ? '~' : ''}${v.toStringAsFixed(2)} ₽';
+                  return ListTile(dense: true, title: Text('${p['name']}', maxLines: 2, overflow: TextOverflow.ellipsis),
+                    subtitle: Text('${p['brand'] ?? ''}${qty.isEmpty ? '' : ' · $qty'}\n${min == null ? 'Цена не указана' : 'от ${fmt(min)} · медиана ${fmt(med)} · до ${fmt(max)}'}${unitRate == null ? '' : '\nЦена за единицу: $unitRate'}\nОбновлено: ${p['price_date'] ?? 'дата неизвестна'}', style: const TextStyle(fontSize: 11)),
+                    isThreeLine: true, trailing: const Icon(Icons.add_circle_outline),
+                    onTap: () {
+                      Store.addShopping([{'item': p['name'], 'qty': qty, 'brand': p['brand'],
+                        'price': med, 'price_min': min, 'price_max': max,
+                        'unit_price_label': _unitPriceLabel(med, packValue, packUnit),
+                        'price_status': 'city_estimate', 'price_source': 'Shopoclick',
+                        'price_date': p['price_date'], 'productUrl': p['url'], 'done': false}]);
+                      Navigator.pop(c);
+                    });
+                })),
+          const SizedBox(height: 6),
+          const Text('Городские цены Shopoclick: это диапазон по городу, не цена конкретной сети или магазина.', style: TextStyle(fontSize: 11)),
+        ])),
+        actions: [TextButton(onPressed: () => Media.open(Uri.parse('https://shopoclick.ru/?utm_source=app_fridgechef')), child: const Text('Источник: Shopoclick')), TextButton(onPressed: () => Navigator.pop(c), child: const Text('Закрыть'))],
+      ),
+    ));
+    query.dispose();
+    if (mounted) setState(() => list = Store.shopping);
   }
 
   Future<void> _add() async {
@@ -182,6 +263,8 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
     final s = Theme.of(context).colorScheme;
     final done = it['done'] == true;
     final price = toNum(it['price']);
+    final priceDate = DateTime.tryParse('${it['price_date'] ?? ''}');
+    final oldCityEstimate = priceDate != null && DateTime.now().difference(priceDate) > const Duration(hours: 72);
     final qty = (it['qty'] ?? '').toString();
     void toggle() {
       setState(() => it['done'] = !done);
@@ -233,9 +316,13 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
                 Text('${it['brand']}', style: TextStyle(fontSize: 12, color: s.onSurfaceVariant)),
               if (qty.isNotEmpty)
                 Text(qty, style: TextStyle(fontSize: 13, color: s.onSurfaceVariant)),
+              if (it['price_status'] == 'city_estimate')
+                Text('Shopoclick · ${it['price_date'] ?? 'дата неизвестна'} · городская оценка',
+                  style: TextStyle(fontSize: 11, color: s.onSurfaceVariant)),
             ]),
           ),
           if (price > 0 && it['price_status'] == 'verified') Pill('${price.round()} ₽', color: done ? Colors.grey : null),
+          if (price > 0 && it['price_status'] == 'city_estimate') Pill('${oldCityEstimate ? '~' : ''}≈${price.round()} ₽', color: Colors.blueGrey),
           if ((it['barcode'] ?? '').toString().isNotEmpty)
             IconButton(tooltip: 'Проверить реальные наблюдения цен',
               onPressed: () => _showPrices(it), icon: const Icon(Icons.price_check)),
@@ -257,6 +344,7 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
     return Scaffold(
       body: CustomScrollView(slivers: [
         bigBar(context, 'Покупки', actions: [
+          IconButton(tooltip: 'Каталог и городские цены Shopoclick', onPressed: _searchCatalog, icon: const Icon(Icons.storefront_outlined)),
           IconButton(tooltip: 'Сканировать штрихкод', onPressed: _scan, icon: const Icon(Icons.qr_code_scanner)),
           if (list.isNotEmpty)
             IconButton(

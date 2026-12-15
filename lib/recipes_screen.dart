@@ -4,6 +4,7 @@ import 'nav.dart';
 import 'store.dart';
 import 'theme.dart';
 import 'widgets.dart';
+import 'recipe_import.dart';
 
 class RecipesScreen extends StatefulWidget {
   const RecipesScreen({super.key});
@@ -80,6 +81,28 @@ class _RecipesScreenState extends State<RecipesScreen> {
     if (mounted) setState(() => dailyBusy = false);
   }
 
+  Future<void> _importRecipe() async {
+    final url = TextEditingController();
+    final accepted = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
+      title: const Text('Импорт рецепта по ссылке'),
+      content: TextField(controller: url, keyboardType: TextInputType.url, autofocus: true,
+        decoration: const InputDecoration(hintText: 'https:// сайт с рецептом')),
+      actions: [TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Отмена')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Импортировать'))],
+    ));
+    if (accepted != true || url.text.trim().isEmpty || !mounted) { url.dispose(); return; }
+    setState(() => busy = true);
+    try {
+      final recipe = await RecipeImport.fromUrl(url.text.trim());
+      if (!Store.isFavorite('${recipe['title']}')) Store.toggleFavorite(recipe);
+      if (mounted) snack(context, '«${recipe['title']}» добавлен в избранное. Открой закладки, чтобы готовить.');
+    } catch (e) {
+      if (mounted) snack(context, '$e');
+    }
+    url.dispose();
+    if (mounted) setState(() => busy = false);
+  }
+
   Future<void> _go() async {
     final items = Store.loadProducts();
     if (items.isEmpty) return snack(context, 'Сначала добавь продукты в холодильник.');
@@ -121,7 +144,7 @@ class _RecipesScreenState extends State<RecipesScreen> {
             if (daily!['difficulty'] != null) Pill('${daily!['difficulty']}'),
           ]),
           const SizedBox(height: 8),
-          RecipeCard(recipe: daily!, showMedia: false, margin: EdgeInsets.zero),
+          RecipeCard(recipe: daily!, showMedia: true, margin: EdgeInsets.zero),
         ] else
           Text(Store.loadProducts().isEmpty
               ? 'Добавь продукты в холодильник — подберу блюдо из того, что уже есть.'
@@ -181,6 +204,7 @@ class _RecipesScreenState extends State<RecipesScreen> {
     return Scaffold(
       body: CustomScrollView(slivers: [
         bigBar(context, 'Рецепты', actions: [
+          IconButton(tooltip: 'Импорт рецепта по ссылке', icon: const Icon(Icons.link), onPressed: busy ? null : _importRecipe),
           IconButton(tooltip: 'История готовки', icon: const Icon(Icons.history),
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const CookingHistoryPage()))),
           const SizedBox(width: 4),
