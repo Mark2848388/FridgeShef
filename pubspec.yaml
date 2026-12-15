@@ -1,7 +1,7 @@
 name: fridgechef
 description: FridgeChef — что приготовить из того, что есть в холодильнике.
 publish_to: "none"
-version: 5.0.0+12
+version: 5.0.1+13
 
 environment:
   sdk: ">=3.7.0 <4.0.0"
