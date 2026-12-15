@@ -44,7 +44,7 @@ class ProductData {
     if (rows == null) {
       try {
         final bytes = (await rootBundle.load(asset)).buffer.asUint8List();
-        final decoded = utf8.decode(const GZipCodec().decode(bytes));
+        final decoded = utf8.decode(GZipCodec().decode(bytes));
         final root = jsonDecode(decoded) as Map<String, dynamic>;
         final products = (root['products'] as List? ?? []).whereType<Map>().toList();
         final prices = (root['prices'] as List? ?? []).whereType<Map>().toList();
